@@ -49,6 +49,7 @@
     .nurse-protocol-label { font-size:10px;font-weight:800;color:#1d4ed8;letter-spacing:.02em;margin-bottom:4px; }
     .exam-step-list { white-space:pre-line;line-height:1.9;color:#334155; }
     .safety-note { border:1px solid #fcd34d;background:#fffbeb;color:#92400e;border-radius:13px;padding:11px;font-size:11px;line-height:1.8; }
+    @media print { body { background:#fff!important; } #app-shell header, nav, button { display:none!important; } }
     @media (max-width: 640px) {
       #app-shell main { padding-left: .85rem; padding-right: .85rem; }
       #app-shell header .max-w-3xl { padding-left: .85rem; padding-right: .85rem; }
@@ -356,6 +357,10 @@
             </div>
 
             <!-- Loading State -->
+            <div class="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-900" role="note">
+              <strong>تنبيه سريري | Clinical decision support:</strong>
+              النتائج احتمالات تعليمية/مساندة وليست تشخيصاً مؤكداً أو أوامر علاجية. راجع التاريخ المرضي والفحص والنتائج والمراجع والبروتوكول المحلي، ولا تؤخر التدخل الإسعافي عند وجود علامات خطر.
+            </div>
             <div id="ai-loading-box" class="hidden py-3 text-center text-xs text-teal-200 animate-pulse-subtle border-t border-white/10">
               <span data-i18n="aiLoading">جاري تحليل الأعراض والعلامات السريرية واستخراج التشخيصات التفريقية...</span>
             </div>
@@ -456,6 +461,7 @@
             </div>
 
             <div id="doc-final-actions" class="flex flex-col sm:flex-row gap-2.5 pt-1">
+              <button type="button" onclick="printCurrentPatientReport()" class="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-200">🖨️ <span data-i18n="printReportBtn">طباعة / حفظ التقرير PDF</span></button>
               <button onclick="approveFinalReport()" class="flex-1 py-3 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-extrabold text-xs shadow-sm transition flex items-center justify-center gap-1.5">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
@@ -612,6 +618,14 @@
           </button>
         </div>
         <div id="audit-log-list" class="space-y-2"></div>
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 space-y-2">
+          <h3 class="font-extrabold text-slate-900 text-sm">مراجع سريرية موثوقة | Clinical References</h3>
+          <p class="text-xs text-slate-500">استخدم هذه المصادر للتحقق من المعلومات والبروتوكولات؛ لا تُعد نتائج التطبيق بديلاً عنها.</p>
+          <a class="block text-xs font-bold text-teal-700 underline" href="https://www.who.int/" target="_blank" rel="noopener">World Health Organization (WHO)</a>
+          <a class="block text-xs font-bold text-teal-700 underline" href="https://www.cdc.gov/" target="_blank" rel="noopener">Centers for Disease Control and Prevention (CDC)</a>
+          <a class="block text-xs font-bold text-teal-700 underline" href="https://www.nice.org.uk/" target="_blank" rel="noopener">National Institute for Health and Care Excellence (NICE)</a>
+          <a class="block text-xs font-bold text-teal-700 underline" href="https://medlineplus.gov/" target="_blank" rel="noopener">MedlinePlus</a>
+        </div>
       </section>
 
       <section id="view-admin" class="hidden space-y-4">
@@ -1129,7 +1143,7 @@
       lang: safeStorage.getItem('medassist_v2_lang') || 'ar',
       role: null,
       currentUser: null,
-      users: safeReadJSON('medassist_v2_users', JSON.parse(JSON.stringify(DEFAULT_USERS))),
+      users: (() => { const saved = safeReadJSON('medassist_v2_users', []); const list = Array.isArray(saved) ? saved : []; if (!list.some(u => u && u.role === 'admin')) list.unshift({ ...DEFAULT_USERS[0] }); return list; })(),
       activeTab: 'patients',
       filter: 'all',
       selectedPatientId: null,
@@ -1141,6 +1155,7 @@
       safeStorage.setItem('medassist_v2_lang', state.lang);
       if (state.role) safeStorage.setItem('medassist_v2_role', state.role);
       else safeStorage.removeItem('medassist_v2_role');
+      safeStorage.setItem('medassist_v2_users', JSON.stringify(state.users));
       safeStorage.setItem('medassist_v2_patients', JSON.stringify(state.patients));
       safeStorage.setItem('medassist_v2_audit', JSON.stringify(state.auditLogs));
     }
@@ -1770,7 +1785,8 @@ exams: array of 2 objects { id, regionAr, regionEn, titleAr, titleEn, stepsAr, s
       let parsedDifferentials = null;
 
       try {
-        const apiKey = "";
+        const apiKey = ""; // Configure a secure server-side key before enabling live AI.
+        if (!apiKey) throw new Error('Live AI is not configured; using clearly labeled demo suggestions.');
         const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
         const response = await fetch(apiUrl, {
           method: 'POST',
@@ -1794,6 +1810,7 @@ exams: array of 2 objects { id, regionAr, regionEn, titleAr, titleEn, stepsAr, s
         // Silent fallback to curated clinical knowledge engine
       }
 
+      const usedDemoSuggestions = !parsedDifferentials;
       if (!parsedDifferentials) {
         parsedDifferentials = [
           {
@@ -2276,6 +2293,27 @@ exams: array of 2 objects { id, regionAr, regionEn, titleAr, titleEn, stepsAr, s
           </div>
         `;
       }).join('');
+    }
+
+    function printCurrentPatientReport() {
+      const p = state.patients.find(item => item.id === state.selectedPatientId);
+      if (!p) { showToast(state.lang === 'ar' ? 'اختر مريضاً أولاً' : 'Select a patient first', 'error'); return; }
+      const isAr = state.lang === 'ar';
+      const dx = p.differentials?.find(d => d.id === p.selectedDiseaseId);
+      const diagnosis = document.getElementById('doc-diagnosis-input')?.value || p.finalDiagnosis || (dx ? (isAr ? dx.nameAr : dx.nameEn) : '—');
+      const plan = document.getElementById('doc-orders-input')?.value || p.finalOrders || '—';
+      const safe = v => String(v ?? '—').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+      const html = `<!doctype html><html lang="${isAr?'ar':'en'}" dir="${isAr?'rtl':'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MedAssist AI Clinical Report</title><style>body{font-family:Arial,sans-serif;color:#172033;margin:32px;line-height:1.65}h1{color:#0f766e}h2{font-size:16px;border-bottom:1px solid #cbd5e1;padding-bottom:5px;margin-top:24px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px}.warn{background:#fffbeb;border:1px solid #fcd34d;padding:12px;border-radius:10px;font-size:12px}@media print{button{display:none}body{margin:12mm}}</style></head><body>
+      <h1>MedAssist AI — ${isAr?'التقرير السريري':'Clinical Report'}</h1><p>${isAr?'تاريخ الطباعة':'Printed'}: ${new Date().toLocaleString()}</p>
+      <h2>${isAr?'بيانات المريض':'Patient Information'}</h2><div class="grid"><div class="box"><b>${isAr?'الاسم':'Name'}:</b> ${safe(p.name)}</div><div class="box"><b>${isAr?'العمر':'Age'}:</b> ${safe(p.age)}</div><div class="box"><b>${isAr?'الجنس':'Gender'}:</b> ${safe(p.gender)}</div><div class="box"><b>${isAr?'الحساسية':'Allergies'}:</b> ${safe(p.allergies)}</div></div>
+      <h2>${isAr?'الأعراض والتاريخ المرضي':'Symptoms & History'}</h2><div class="box">${safe(getLocalizedText(p.symptoms))}<br><b>${isAr?'التاريخ المرضي':'History'}:</b> ${safe(getLocalizedText(p.history))}<br><b>${isAr?'الأدوية':'Medications'}:</b> ${safe(p.meds)}</div>
+      <h2>${isAr?'العلامات الحيوية':'Vital Signs'}</h2><div class="grid">${[['BP',p.vitals?.bp],['HR',p.vitals?.hr],['Temp °C',p.vitals?.temp],['SpO₂ %',p.vitals?.spo2],['RR/min',p.vitals?.rr]].map(([k,v])=>`<div class="box"><b>${k}:</b> ${safe(v)}</div>`).join('')}</div>
+      <h2>${isAr?'الانطباع التشخيصي':'Clinical Impression'}</h2><div class="box">${safe(diagnosis)}</div><h2>${isAr?'الخطة':'Plan'}</h2><div class="box">${safe(plan)}</div>
+      <h2>${isAr?'ملاحظة':'Notice'}</h2><div class="warn">${isAr?'هذا التقرير أداة توثيق ومساندة فقط. يجب مراجعة المعلومات واعتمادها من الطبيب المسؤول، ولا يمثل اقتراح الذكاء الاصطناعي تشخيصاً مؤكداً.':'This report is for documentation and decision support only. A responsible clinician must verify and approve all information; AI suggestions are not confirmed diagnoses.'}</div><p style="margin-top:28px;font-size:11px;color:#64748b">MedAssist AI • ${isAr?'للاستخدام السريري بعد التحقق':'For clinical use only after verification'}</p><button onclick="window.print()">${isAr?'طباعة / حفظ PDF':'Print / Save PDF'}</button></body></html>`;
+      const w = window.open('', '_blank');
+      if (!w) { showToast(isAr ? 'اسمح بالنوافذ المنبثقة لطباعة التقرير' : 'Allow pop-ups to print the report', 'error'); return; }
+      w.document.open(); w.document.write(html); w.document.close();
+      setTimeout(() => { try { w.focus(); w.print(); } catch(e) {} }, 350);
     }
 
     function resetDemoData() {

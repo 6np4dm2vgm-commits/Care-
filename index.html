@@ -1625,6 +1625,12 @@
       const nurseAlert = document.getElementById('doc-nurse-findings-alert');
       if (p.nurseSubmission) {
         nurseAlert.classList.remove('hidden');
+        const nurseRiskText = String(p.nurseSubmission.news2Label || '');
+        if (nurseRiskText.includes('High Risk') || nurseRiskText.includes('خطر تدهور')) {
+          playClinicalAlarm(`doctor-${p.id}-nurse-high-risk`);
+        } else {
+          resetClinicalAlarm();
+        }
         const sub = p.nurseSubmission;
         document.getElementById('doc-nurse-findings-content').innerHTML = `
           <div class="flex items-center justify-between font-bold text-purple-900 border-b border-purple-100 pb-1.5">
@@ -1836,6 +1842,280 @@
         [simpleExam('hydration_exam','الحالة العامة والترطيب','General status and hydration','تقييم الترطيب والحالة العامة','Hydration and general assessment','قيّم العلامات الحيوية، الأغشية المخاطية، المدخول والإخراج، والدوخة.','Assess vital signs, mucous membranes, intake/output, and dizziness.','لا توجد علامات سريرية واضحة للجفاف.','No clear clinical signs of dehydration.','هبوط ضغط أو قلة بول أو خمول أو علامات جفاف شديد تستلزم تقييماً عاجلاً.','Hypotension, reduced urine, lethargy, or severe dehydration needs urgent assessment.')],
         ['https://www.nhs.uk/conditions/diarrhoea-and-vomiting/']
       ));
+      // Additional conservative pattern groups with tailored workup guidance.
+      // These are prompts for clinician review, not validated diagnostic rules.
+      const urinary = has('dysuria', 'burning urination', 'urinary frequency', 'urinary urgency', 'ألم أثناء التبول', 'حرقة البول', 'كثرة التبول');
+      const flankPain = has('flank pain', 'loin pain', 'ألم الخاصرة', 'وجع الخاصرة');
+      const wheeze = has('wheezing', 'wheeze', 'صفير', 'أزيز');
+      const asthmaHistory = has('asthma', 'ربو');
+      const ruq = has('right upper quadrant', 'ruq', 'الربع العلوي الأيمن', 'أعلى البطن الأيمن');
+      const epigastric = has('epigastric', 'upper abdominal pain', 'ألم شرسوفي', 'فم المعدة', 'أعلى البطن');
+      const jaundice = has('jaundice', 'yellow eyes', 'يرقان', 'اصفرار');
+      const severeEpigastric = epigastric && (has('radiat', 'يمتد للظهر', 'يمتد إلى الظهر', 'back pain', 'ألم الظهر') || vomiting);
+
+      if (urinary && !flankPain && !fever) candidates.push(make(
+        'pattern_uti', 'عدوى المسالك البولية السفلية: احتمال يحتاج تقييماً', 'Lower urinary tract infection — assess clinically',
+        'عسر التبول أو تكراره قد يتماشى مع عدوى بولية، لكن يلزم ربط الأعراض بعوامل الخطورة ونتائج البول واستبعاد أسباب أخرى.',
+        'Dysuria or frequency may fit lower UTI; interpret with risk factors, urine findings, and alternative causes.',
+        [
+          {id:'uti_dip',nameAr:'تحليل بول بالشريط/الفحص المجهري عند الاستطباب',nameEn:'Urinalysis/dipstick or microscopy when indicated',normalRange:'Interpret in context; contamination and asymptomatic bacteriuria are considerations'},
+          {id:'uti_culture',nameAr:'مزرعة بول عند الحمل أو تكرر العدوى أو تعقيد الحالة أو عدم الاستجابة',nameEn:'Urine culture for pregnancy, recurrent/complicated infection, or treatment failure',normalRange:'Use local microbiology guidance'}
+        ],
+        [simpleExam('uti_general','البطن والحالة العامة','Abdomen and general status','تقييم أسفل البطن والعلامات الحيوية','Lower abdominal and vital-sign assessment','قيّم الحرارة والحالة العامة وألم/إيلام فوق العانة، واسأل عن الحمل وعوامل الخطورة وفق البروتوكول.','Assess temperature, general appearance, suprapubic discomfort/tenderness, and pregnancy/risk factors per protocol.','استقرار عام وعدم وجود ألم خاصرة أو علامات مرض جهازي.','Stable appearance without flank pain or systemic features.','حمى أو ألم خاصرة أو قيء أو تدهور عام قد يشير لعدوى معقدة ويحتاج تقييماً عاجلاً.','Fever, flank pain, vomiting, or systemic illness may indicate complicated infection and needs prompt assessment.')],
+        ['https://www.nice.org.uk/guidance/ng109']
+      ));
+
+      if (urinary && (flankPain || fever)) candidates.push(make(
+        'pattern_pyelo', 'التهاب الحويضة والكلية: يجب تقييمه عند الاشتباه', 'Pyelonephritis — assess urgently if suspected',
+        'أعراض بولية مع حمى أو ألم خاصرة تثير احتمال عدوى بولية علوية؛ يلزم تقييم سريع للحالة العامة وعوامل الخطورة.',
+        'Urinary symptoms with fever or flank pain raise concern for upper UTI; promptly assess severity and risk factors.',
+        [
+          {id:'pyelo_ua',nameAr:'تحليل بول',nameEn:'Urinalysis',normalRange:'Interpret with symptoms and specimen quality'},
+          {id:'pyelo_culture',nameAr:'مزرعة بول قبل المضاد الحيوي متى أمكن دون تأخير العلاج الضروري',nameEn:'Urine culture before antibiotics when feasible without delaying necessary care',normalRange:'Culture and susceptibility guide treatment'},
+          {id:'pyelo_blood',nameAr:'CBC ووظائف الكلى؛ مزروعات دم إذا اشتباه إنتان/مرض شديد',nameEn:'CBC and renal function; blood cultures if sepsis or severe illness is suspected',normalRange:'Use local laboratory ranges'}
+        ],
+        [simpleExam('pyelo_exam','البطن والخاصرتان','Abdomen and flanks','تقييم علامات العدوى العلوية','Assessment for upper urinary infection','قيّم العلامات الحيوية، الإماهة، ألم الخاصرة/الزاوية الضلعية الفقرية والحالة الذهنية بواسطة ممارس مؤهل.','Assess vital signs, hydration, flank/costovertebral-angle tenderness, and mental status by a qualified clinician.','لا توجد حمى أو إيلام خاصرة مع استقرار الحالة.','No fever or flank tenderness and clinically stable.','هبوط ضغط أو ارتباك أو تسرع تنفس أو تدهور عام يستدعي تقييماً إسعافياً لاحتمال الإنتان.','Hypotension, confusion, tachypnea, or deterioration warrants emergency assessment for possible sepsis.')],
+        ['https://www.nice.org.uk/guidance/ng111']
+      ));
+
+      if ((wheeze || asthmaHistory) && (dyspnea || cough || wheeze)) candidates.push(make(
+        'pattern_asthma', 'تفاقم الربو: احتمال عند وجود صفير/تاريخ ربو', 'Asthma exacerbation — consider with wheeze/history',
+        'الصفير أو ضيق النفس لدى شخص لديه ربو قد يتماشى مع تفاقم، لكن يجب تقييم الشدة واستبعاد أسباب أخرى لضيق النفس.',
+        'Wheeze or dyspnea in a person with asthma may fit an exacerbation; assess severity and alternative causes.',
+        [
+          {id:'asthma_peakflow',nameAr:'قياس ذروة جريان الزفير PEF إذا كان متاحاً ومناسباً ولا يؤخر الرعاية',nameEn:'Peak expiratory flow (PEF) if available and appropriate without delaying care',normalRange:'Compare with personal best/predicted value and local acute-asthma pathway'},
+          {id:'asthma_gas',nameAr:'غازات الدم عند الاشتباه بفشل تنفسي أو تدهور شديد فقط',nameEn:'Blood gas only if severe deterioration or respiratory failure is suspected',normalRange:'Not a routine test for every exacerbation'}
+        ],
+        [simpleExam('asthma_severity','الصدر والتنفس','Chest and breathing','تقييم شدة ضيق النفس','Assessment of respiratory distress severity','قيّم القدرة على الكلام، معدل التنفس، استخدام العضلات الإضافية، النبض، SpO₂ وأصغِ للصدر. لا تؤخر التدخل العاجل لإكمال الفحص.','Assess speech, respiratory rate, accessory muscle use, pulse, SpO₂, and chest sounds. Do not delay urgent treatment to complete the exam.','كلام بجمل كاملة، جهد تنفسي منخفض، وأكسجة مستقرة بالنسبة للمريض.','Full sentences, minimal work of breathing, and oxygenation stable for the patient.','عدم القدرة على الكلام، إنهاك، زرقة، اضطراب وعي أو صدر صامت علامات خطر تستدعي تدخلاً إسعافياً.','Inability to speak, exhaustion, cyanosis, altered consciousness, or silent chest are emergency warning signs.')],
+        ['https://www.nice.org.uk/guidance/ng245']
+      ));
+
+      if (abdominal && ruq && (fever || nausea || vomiting || jaundice)) candidates.push(make(
+        'pattern_cholecystitis', 'التهاب المرارة: احتمال تفريقي', 'Acute cholecystitis — differential to assess',
+        'ألم الربع العلوي الأيمن مع حمى أو غثيان/قيء قد يستدعي تقييم المرارة والقنوات الصفراوية؛ لا تكفي الأعراض وحدها للتأكيد.',
+        'Right-upper-quadrant pain with fever or nausea/vomiting warrants assessment for gallbladder/biliary disease; symptoms alone do not confirm it.',
+        [
+          {id:'chole_lft',nameAr:'وظائف الكبد والبيليروبين',nameEn:'Liver function tests and bilirubin',normalRange:'Interpret pattern and trend with clinical findings'},
+          {id:'chole_cbc',nameAr:'CBC وCRP عند الاشتباه بالالتهاب',nameEn:'CBC and CRP when inflammation is suspected',normalRange:'Nonspecific; do not use alone to confirm/exclude'},
+          {id:'chole_us',nameAr:'ألتراساوند الربع العلوي الأيمن كتصوير أولي غالباً',nameEn:'Right-upper-quadrant ultrasound, commonly first-line imaging',normalRange:'Imaging choice depends on clinical context and local pathway'}
+        ],
+        [simpleExam('chole_exam','البطن والربع العلوي الأيمن','Abdomen and right upper quadrant','فحص البطن والمرارة','Abdominal and gallbladder-focused examination','قيّم موضع الإيلام والحراسة والعلامات الحيوية واليرقان؛ يمكن لممارس مؤهل تقييم علامة مورفي وفق البروتوكول.','Assess tenderness location, guarding, vital signs, and jaundice; a qualified clinician may assess Murphy sign per protocol.','لا يوجد إيلام موضّع أو يرقان أو علامات مرض جهازي.','No focal tenderness, jaundice, or systemic illness.','ألم شديد مستمر أو حمى/يرقان أو هبوط ضغط يستدعي تقييماً عاجلاً لاحتمال مضاعفات صفراوية.','Persistent severe pain, fever/jaundice, or hypotension requires urgent assessment for biliary complications.')],
+        ['https://www.nice.org.uk/guidance/cg188']
+      ));
+
+      if (abdominal && severeEpigastric) candidates.push(make(
+        'pattern_pancreatitis', 'التهاب البنكرياس الحاد: احتمال يحتاج تقييماً', 'Acute pancreatitis — assess if suspected',
+        'ألم شرسوفي شديد قد يمتد للظهر مع قيء قد يثير الاشتباه؛ التشخيص يتطلب معايير سريرية ومخبرية/تصويرية وليس الأعراض وحدها.',
+        'Severe epigastric pain radiating to the back with vomiting may raise suspicion; diagnosis requires clinical and laboratory/imaging criteria.',
+        [
+          {id:'pancreas_lipase',nameAr:'Lipase في الدم (يفضل على amylase عادةً)',nameEn:'Serum lipase (generally preferred over amylase)',normalRange:'Interpret using assay-specific upper limit and diagnostic criteria'},
+          {id:'pancreas_cmp',nameAr:'وظائف الكلى والشوارد ووظائف الكبد حسب التقييم',nameEn:'Renal function, electrolytes, and liver tests as indicated',normalRange:'Use local laboratory ranges'},
+          {id:'pancreas_imaging',nameAr:'التصوير حسب التقييم؛ لا يُطلب CT روتينياً لكل حالة مبكرة',nameEn:'Imaging as indicated; CT is not routine for every early presentation',normalRange:'Follow local acute-pancreatitis pathway'}
+        ],
+        [simpleExam('pancreas_exam','البطن والحالة العامة','Abdomen and general status','تقييم ألم البطن وشدة المرض','Abdominal pain and severity assessment','قيّم العلامات الحيوية، شدة الألم، الإماهة، الإيلام/الحراسة، واليرقان أو علامات الصدمة بواسطة ممارس مؤهل.','Assess vital signs, pain severity, hydration, tenderness/guarding, and jaundice or shock signs by a qualified clinician.','استقرار الدورة الدموية وعدم وجود علامات تهيج بريتوني أو جفاف شديد.','Hemodynamically stable without peritoneal signs or severe dehydration.','هبوط ضغط أو تسرع قلب مستمر أو اضطراب وعي أو تيبس بطني يستدعي تقييماً إسعافياً.','Hypotension, persistent tachycardia, altered mental status, or rigid abdomen requires emergency assessment.')],
+        ['https://www.nice.org.uk/guidance/ng104']
+      ));
+
+      // Expanded common/high-risk conditions. These are conservative keyword-triggered
+      // prompts for clinician review, not a validated diagnostic algorithm.
+      const chestPain = has('chest pain','chest pressure','chest tightness','ألم الصدر','ضغط الصدر','ثقل الصدر');
+      const palpitations = has('palpitation','palpitations','خفقان');
+      const edema = has('leg swelling','ankle swelling','peripheral edema','تورم الساق','تورم القدم','وذمة');
+      const orthopnea = has('orthopnea','orthopnoea','ضيق عند الاستلقاء','ضيق النفس عند النوم');
+      const headache = has('headache','صداع','migraine','شقيقة');
+      const neuroDeficit = has('facial droop','slurred speech','weakness one side','one-sided weakness','خدر جهة واحدة','ضعف جهة واحدة','تلعثم','انحراف الفم','اضطراب الكلام');
+      const legUnilateral = has('unilateral leg swelling','one leg swollen','تورم ساق واحدة','تورم ساق');
+      const polyuria = has('polyuria','frequent urination','كثرة التبول');
+      const polydipsia = has('polydipsia','excessive thirst','عطش شديد','كثرة العطش');
+      const fatigue = has('fatigue','tiredness','weakness','إرهاق','تعب','ضعف عام');
+      const pallor = has('pallor','pale','شحوب');
+      const sputum = has('sputum','بلغم');
+
+      if (chestPain) candidates.push(make(
+        'pattern_acs', 'متلازمة الشريان التاجي الحادة: يجب استبعادها بشكل عاجل', 'Acute coronary syndrome (ACS) — urgent exclusion',
+        'ألم/ضغط الصدر قد يكون قلبياً أو غير قلبي؛ لا يمكن تحديد السبب بالأعراض وحدها ويجب إعطاء الأولوية لاستبعاد الأسباب المهددة للحياة.',
+        'Chest pain/pressure may be cardiac or non-cardiac; symptoms alone cannot determine the cause and life-threatening causes must be prioritized.',
+        [
+          {id:'acs_ecg',nameAr:'تخطيط قلب ECG بأسرع وقت وفق مسار ألم الصدر',nameEn:'12-lead ECG promptly per acute chest-pain pathway',normalRange:'Interpret by trained clinician; a normal initial ECG does not exclude ACS'},
+          {id:'acs_troponin',nameAr:'Troponin عالي الحساسية بشكل متسلسل وفق توقيت البروتوكول',nameEn:'Serial high-sensitivity cardiac troponin per validated timing pathway',normalRange:'Use assay-specific 99th percentile and delta criteria'},
+          {id:'acs_other',nameAr:'تحاليل إضافية وتصوير الصدر حسب التشخيصات البديلة والسياق',nameEn:'Additional labs and chest imaging according to differential and context',normalRange:'Not a substitute for ECG/troponin pathway'}
+        ],
+        [simpleExam('acs_exam','القلب والدورة الدموية','Cardiovascular system','تقييم ألم الصدر والاستقرار','Chest-pain and stability assessment','قيّم ABC والعلامات الحيوية والأكسجة والنبض والتروية وأوصاف الألم والأعراض المصاحبة؛ لا تؤخر ECG أو الرعاية الإسعافية.','Assess ABCs, vital signs, oxygenation, pulse, perfusion, pain characteristics and associated symptoms; do not delay ECG or emergency care.','استقرار العلامات الحيوية لا يستبعد ACS.','Stable observations do not exclude ACS.','هبوط ضغط أو تعرق بارد أو إغماء أو ضيق نفس شديد أو ألم مستمر يستدعي تقييماً إسعافياً فورياً.','Hypotension, diaphoresis, syncope, severe dyspnea, or persistent pain requires immediate emergency assessment.')],
+        ['https://www.nice.org.uk/guidance/ng185','https://www.heart.org/en/health-topics/heart-attack']
+      ));
+
+      if ((dyspnea || orthopnea) && (edema || has('heart failure','فشل القلب','قصور القلب'))) candidates.push(make(
+        'pattern_heart_failure', 'قصور القلب: احتمال يحتاج تقييماً', 'Heart failure — assess clinically',
+        'ضيق النفس/ضيق الاستلقاء مع تورم الأطراف قد يتماشى مع احتقان، لكن توجد أسباب قلبية ورئوية وكلوية أخرى.',
+        'Dyspnea/orthopnea with peripheral edema may fit congestion, but cardiac, pulmonary, and renal alternatives must be considered.',
+        [
+          {id:'hf_bnp',nameAr:'BNP أو NT-proBNP عند الاشتباه لتوجيه التقييم',nameEn:'BNP or NT-proBNP when suspected to guide assessment',normalRange:'Interpret using acute/chronic setting, age, renal function and local thresholds'},
+          {id:'hf_ecg',nameAr:'ECG وصورة صدر حسب التقييم',nameEn:'ECG and chest X-ray as clinically indicated',normalRange:'Findings support assessment but do not independently confirm/exclude'},
+          {id:'hf_echo',nameAr:'إيكو القلب لتقييم البنية والوظيفة عند الاستطباب',nameEn:'Echocardiography to assess structure and function when indicated',normalRange:'Interpret by qualified clinician'}
+        ],
+        [simpleExam('hf_exam','القلب والرئتان والأطراف','Heart, lungs and extremities','فحص علامات الاحتقان','Assessment for congestion','قيّم معدل التنفس والأكسجة والضغط والنبض وأصغِ للقلب والرئتين وافحص الوذمة والوريد الوداجي بواسطة ممارس مؤهل.','Assess respiratory rate, oxygenation, BP, pulse, heart/lung sounds, edema and jugular venous pressure by a qualified clinician.','غياب الوذمة أو الخراخر لا يستبعد قصور القلب.','Absence of edema or crackles does not exclude heart failure.','نقص أكسجة أو ضيق نفس أثناء الراحة أو زرقة أو هبوط ضغط يستدعي تقييماً عاجلاً.','Hypoxemia, resting dyspnea, cyanosis, or hypotension warrants urgent assessment.')],
+        ['https://www.nice.org.uk/guidance/ng106']
+      ));
+
+      if (legUnilateral && (has('pain','tenderness','ألم','إيلام') || dyspnea || chestPain)) candidates.push(make(
+        'pattern_vte', 'خثار وريدي عميق/صمة رئوية: يجب تقييم الخطر', 'Venous thromboembolism (DVT/PE) — assess risk urgently',
+        'تورم ساق أحادي الجانب قد يثير الاشتباه بـDVT؛ إذا ترافق مع ألم صدر أو ضيق نفس فيجب تقييم احتمال الصمة الرئوية فوراً. لا تكفي الأعراض وحدها للتشخيص.',
+        'Unilateral leg swelling may raise concern for DVT; chest pain or dyspnea raises concern for PE and requires immediate assessment. Symptoms alone do not diagnose either.',
+        [
+          {id:'vte_wells',nameAr:'تقييم الاحتمال السريري باستخدام Wells أو أداة معتمدة محلياً',nameEn:'Estimate pre-test probability using Wells or locally approved pathway',normalRange:'Clinical score guides next step; not a diagnostic test'},
+          {id:'vte_ddimer',nameAr:'D-dimer فقط وفق الاحتمال السريري والمسار المعتمد',nameEn:'D-dimer only when indicated by pre-test probability pathway',normalRange:'Use age-adjusted/local validated threshold where applicable'},
+          {id:'vte_imaging',nameAr:'دوبلر أوردة الساق أو CTPA/VQ حسب موضع الاشتباه والمسار',nameEn:'Leg venous ultrasound or CTPA/VQ according to suspected site and pathway',normalRange:'Imaging selected by clinician'}
+        ],
+        [simpleExam('vte_exam','الأطراف والتنفس والدورة الدموية','Extremities, breathing and circulation','تقييم تورم الساق وعلامات الصمة','Assessment of leg swelling and PE features','قارن الطرفين من حيث التورم واللون والحرارة والألم، وقيّم العلامات الحيوية والأكسجة وأعراض الصدر؛ تجنب تدليك الساق.','Compare both limbs for swelling, color, warmth and tenderness; assess observations, oxygenation and chest symptoms; do not massage the leg.','لا توجد علامة فحص منفردة تستبعد DVT/PE.','No single examination finding excludes DVT/PE.','ضيق نفس مفاجئ أو ألم صدري أو إغماء أو نفث دم يستدعي الإسعاف فوراً.','Sudden dyspnea, chest pain, syncope, or hemoptysis requires emergency response.')],
+        ['https://www.nice.org.uk/guidance/ng158']
+      ));
+
+      if (neuroDeficit) candidates.push(make(
+        'pattern_stroke', 'سكتة دماغية محتملة: حالة إسعافية', 'Possible stroke — medical emergency',
+        'ضعف/خدر مفاجئ بجهة واحدة أو اضطراب الكلام/تدلي الوجه قد يشير إلى سكتة دماغية أو TIA؛ يجب تسجيل وقت آخر حالة طبيعية وطلب الإسعاف فوراً.',
+        'Sudden unilateral weakness/numbness, speech disturbance or facial droop may indicate stroke/TIA; establish last-known-well time and activate emergency response immediately.',
+        [
+          {id:'stroke_glucose',nameAr:'قياس سكر الدم فوراً لاستبعاد نقص السكر كمحاكي',nameEn:'Immediate point-of-care glucose to identify hypoglycemia mimic',normalRange:'Interpret using local emergency protocol'},
+          {id:'stroke_imaging',nameAr:'تصوير دماغ عاجل CT دون تباين أو MRI حسب مسار السكتة',nameEn:'Urgent non-contrast brain CT or MRI per stroke pathway',normalRange:'Imaging and timing directed by stroke team'},
+          {id:'stroke_labs',nameAr:'تحاليل عاجلة مثل CBC والتخثر ووظائف الكلى وفق مسار المستشفى',nameEn:'Urgent CBC, coagulation and renal tests per hospital stroke pathway',normalRange:'Do not delay time-critical imaging/reperfusion decisions'}
+        ],
+        [simpleExam('stroke_exam','التقييم العصبي','Neurological assessment','تقييم عصبي سريع وتوثيق وقت البداية','Rapid neurological assessment and onset time','فعّل مسار السكتة فوراً؛ وثّق آخر وقت كان فيه المريض طبيعياً، وقيّم FAST/الوعي/الحدقات/قوة الأطراف بواسطة فريق مدرّب دون تأخير النقل.','Activate stroke pathway immediately; document last-known-well and assess FAST, consciousness, pupils and limb power by trained staff without delaying transfer.','لا تستخدم فحصاً طبيعياً أو تحسناً عابراً لاستبعاد TIA/السكتة.','A normal exam later or transient improvement does not rule out TIA/stroke.','أي عجز عصبي مفاجئ يستدعي تقييماً إسعافياً فورياً.','Any sudden focal neurological deficit requires immediate emergency assessment.')],
+        ['https://www.nice.org.uk/guidance/ng128','https://www.stroke.org/en/about-stroke']
+      ));
+
+      if (headache && !neuroDeficit) candidates.push(make(
+        'pattern_headache', 'صداع أولي مثل الشقيقة أو صداع ثانوي: يحتاج تصنيفاً', 'Primary headache (e.g., migraine) vs secondary headache — classify carefully',
+        'الصداع وحده لا يحدد النوع؛ يجب تحديد نمط البداية والمدة والأعراض المصاحبة والبحث عن علامات الإنذار قبل اعتباره شقيقة.',
+        'Headache alone does not identify the subtype; characterize onset, duration and associated symptoms and screen for red flags before labeling migraine.',
+        [
+          {id:'headache_tests',nameAr:'لا توجد تحاليل روتينية للشقيقة النمطية؛ فحوص/تصوير عند وجود علامات إنذار أو اشتباه ثانوي',nameEn:'No routine tests for typical migraine; investigate/image when red flags or secondary cause suspected',normalRange:'Testing guided by clinical assessment'},
+          {id:'headache_bp',nameAr:'قياس ضغط الدم وتقييم العلامات الحيوية',nameEn:'Blood pressure and vital-sign assessment',normalRange:'Interpret in clinical context'}
+        ],
+        [simpleExam('headache_exam','العصبي والرأس والعينان','Neurological, head and eyes','فحص عصبي وفحص علامات الإنذار','Neurological examination and red-flag screen','وثّق بداية الصداع وشدته ونمطه، وافحص الوعي والأعصاب القحفية والقوة والمشية والعينين/قاع العين عند توفر الخبرة.','Document onset, severity and pattern; assess mental status, cranial nerves, power, gait and eyes/fundus when appropriately trained.','الفحص العصبي الطبيعي لا يلغي الحاجة للتصوير عند وجود علامات إنذار.','A normal neurological exam does not remove need for imaging when red flags exist.','صداع صاعق مفاجئ، حمى مع تيبس الرقبة، عجز عصبي، اضطراب وعي، حمل/نفاس أو صداع جديد بعد إصابة يستدعي تقييماً عاجلاً.','Thunderclap onset, fever with neck stiffness, focal deficit, altered consciousness, pregnancy/postpartum, or post-trauma headache needs urgent assessment.')],
+        ['https://www.nice.org.uk/guidance/cg150']
+      ));
+
+      if ((polyuria && polydipsia) || has('known diabetes','diabetes mellitus','سكري')) candidates.push(make(
+        'pattern_diabetes', 'داء السكري/فرط سكر الدم: يحتاج تأكيداً مخبرياً', 'Diabetes mellitus / hyperglycemia — confirm with laboratory testing',
+        'العطش وكثرة التبول قد يتماشيان مع فرط السكر، لكن التشخيص يعتمد على معايير مخبرية معتمدة وتأكيدها حسب الحالة.',
+        'Polydipsia and polyuria may fit hyperglycemia, but diagnosis requires accepted laboratory criteria and confirmation as appropriate.',
+        [
+          {id:'dm_glucose',nameAr:'سكر بلازما صائم أو عشوائي حسب الأعراض',nameEn:'Fasting or random plasma glucose according to presentation',normalRange:'Apply current diagnostic thresholds and confirmation rules'},
+          {id:'dm_a1c',nameAr:'HbA1c إذا كان مناسباً ولا توجد عوامل تؤثر على دقته',nameEn:'HbA1c when appropriate and not confounded',normalRange:'Use standardized laboratory assay and diagnostic threshold'},
+          {id:'dm_ketones',nameAr:'كيتونات وشوارد وغازات دم عند المرض الحاد أو الاشتباه بـDKA',nameEn:'Ketones, electrolytes and blood gas if acutely unwell or DKA suspected',normalRange:'Urgent interpretation under local pathway'}
+        ],
+        [simpleExam('dm_exam','الحالة العامة والقدمين والجفاف','General status, feet and hydration','تقييم أعراض فرط السكر ومضاعفاته','Assessment of hyperglycemia symptoms and complications','قيّم العلامات الحيوية والإماهة والوعي والتنفس، وافحص القدمين والإحساس عند ملاءمة السياق.','Assess observations, hydration, mental status and breathing; examine feet/sensation when relevant.','لا يستبعد غياب الأعراض وجود السكري.','Absence of symptoms does not exclude diabetes.','قيء أو ألم بطن أو تنفس عميق سريع أو جفاف شديد أو اضطراب وعي يستدعي تقييماً إسعافياً لاحتمال DKA/HHS.','Vomiting, abdominal pain, deep rapid breathing, severe dehydration or altered consciousness warrants emergency assessment for DKA/HHS.')],
+        ['https://www.nice.org.uk/guidance/ng28','https://diabetes.org/about-diabetes/diagnosis']
+      ));
+
+      if (fatigue && (pallor || has('heavy periods','blood loss','نزيف','دورة غزيرة'))) candidates.push(make(
+        'pattern_anemia', 'فقر الدم: احتمال يحتاج تحديد السبب', 'Anemia — investigate the underlying cause',
+        'الإرهاق والشحوب أو فقدان الدم قد يثير الاشتباه بفقر الدم؛ يجب تحديد النوع والسبب وعدم افتراض نقص الحديد دون تقييم.',
+        'Fatigue, pallor or blood loss may raise concern for anemia; identify type and cause rather than assuming iron deficiency.',
+        [
+          {id:'anemia_cbc',nameAr:'CBC مع مؤشرات كريات الدم MCV/MCH',nameEn:'CBC with red-cell indices (MCV/MCH)',normalRange:'Interpret by age, sex, pregnancy and laboratory reference range'},
+          {id:'anemia_iron',nameAr:'Ferritin ودراسات الحديد عند الاشتباه بنقص الحديد',nameEn:'Ferritin and iron studies when iron deficiency is suspected',normalRange:'Ferritin may be affected by inflammation'},
+          {id:'anemia_other',nameAr:'B12/folate أو وظائف كلى/فحوص نزف حسب نمط CBC والتاريخ',nameEn:'B12/folate, renal tests or bleeding evaluation according to CBC pattern and history',normalRange:'Targeted rather than universal testing'}
+        ],
+        [simpleExam('anemia_exam','الجلد والأغشية والقلب والبطن','Skin, mucosa, cardiovascular system and abdomen','فحص علامات فقر الدم والسبب المحتمل','Examination for anemia and potential cause','قيّم الشحوب والنبض والضغط وضيق النفس، وابحث عن علامات نزف أو يرقان أو تضخم طحال حسب السياق.','Assess pallor, pulse, BP and dyspnea; look for bleeding, jaundice or splenomegaly when relevant.','الفحص الطبيعي لا يستبعد فقر الدم.','A normal examination does not exclude anemia.','ألم صدر أو إغماء أو ضيق نفس أثناء الراحة أو نزف نشط يستدعي تقييماً عاجلاً.','Chest pain, syncope, resting dyspnea or active bleeding requires urgent assessment.')],
+        ['https://www.nice.org.uk/guidance/ng239']
+      ));
+
+      if ((dyspnea || cough) && (has('copd','chronic obstructive pulmonary disease','انسداد رئوي مزمن') || (sputum && has('smoker','smoking','مدخن')))) candidates.push(make(
+        'pattern_copd', 'تفاقم مرض الانسداد الرئوي المزمن: احتمال يحتاج تقييماً', 'COPD exacerbation — assess severity and alternatives',
+        'زيادة ضيق النفس أو السعال/البلغم لدى شخص لديه COPD قد تشير إلى تفاقم؛ يجب تقييم الشدة واستبعاد ذات الرئة وفشل القلب والصمة الرئوية.',
+        'Worsening dyspnea or cough/sputum in known COPD may indicate exacerbation; assess severity and exclude pneumonia, heart failure and PE.',
+        [
+          {id:'copd_ox',nameAr:'قياس SpO₂ ومراقبة العلامات الحيوية',nameEn:'Pulse oximetry and vital-sign monitoring',normalRange:'Interpret against baseline and prescribed oxygen target'},
+          {id:'copd_gas',nameAr:'غازات الدم عند التفاقم الشديد أو الاشتباه باحتباس CO₂/فشل تنفسي',nameEn:'Blood gas for severe exacerbation or suspected CO₂ retention/respiratory failure',normalRange:'Interpret clinically; not routine for every mild exacerbation'},
+          {id:'copd_cxr',nameAr:'صورة صدر عند الاشتباه بذات الرئة أو تشخيص بديل',nameEn:'Chest X-ray when pneumonia or alternative diagnosis is suspected',normalRange:'Use clinical indication'}
+        ],
+        [simpleExam('copd_exam','الصدر والتنفس','Chest and respiratory system','تقييم شدة التفاقم التنفسي','Respiratory exacerbation severity assessment','قيّم الوعي والقدرة على الكلام ومعدل وجهد التنفس والأكسجة واستخدام العضلات الإضافية وأصغِ للصدر.','Assess mental status, speech, respiratory rate/work, oxygenation, accessory muscle use and chest sounds.','قارن النتائج بخط الأساس المعتاد للمريض.','Compare findings with the patient’s usual baseline.','زرقة أو إنهاك أو اضطراب وعي أو تدهور أكسجة/احتباس CO₂ يستدعي تقييماً إسعافياً.','Cyanosis, exhaustion, altered consciousness or worsening oxygenation/CO₂ retention requires emergency assessment.')],
+        ['https://goldcopd.org/']
+      ));
+
+      if (fever && (has('confusion','altered mental status','low blood pressure','هبوط ضغط','ارتباك','تغير الوعي') || (dyspnea && Number(v.rr) >= 22))) candidates.push(make(
+        'pattern_sepsis', 'اشتباه إنتان/Sepsis: حالة حساسة للوقت', 'Possible sepsis — time-critical assessment',
+        'عدوى محتملة مع اضطراب وعي أو هبوط ضغط أو تسرع تنفس قد تشير إلى تدهور جهازي؛ لا تستخدم درجة واحدة وحدها لتأكيد أو نفي الإنتان.',
+        'Possible infection with altered mentation, hypotension or tachypnea may indicate systemic deterioration; no single score confirms or excludes sepsis.',
+        [
+          {id:'sepsis_lactate',nameAr:'Lactate عند الاشتباه بنقص تروية/إنتان شديد وفق البروتوكول',nameEn:'Lactate when hypoperfusion/severe sepsis is suspected per pathway',normalRange:'Interpret with perfusion and clinical context'},
+          {id:'sepsis_cultures',nameAr:'مزارع مناسبة قبل المضاد إن أمكن دون تأخير العلاج الإسعافي',nameEn:'Appropriate cultures before antimicrobials if feasible without delaying urgent care',normalRange:'Choose cultures based on suspected source'},
+          {id:'sepsis_labs',nameAr:'CBC ووظائف كلى/كبد وشوارد واختبارات إضافية حسب المصدر',nameEn:'CBC, renal/liver function, electrolytes and source-directed tests',normalRange:'Use local sepsis pathway'}
+        ],
+        [simpleExam('sepsis_exam','التقييم العام والدورة الدموية والتنفس','General, circulatory and respiratory assessment','تقييم التدهور والإنتان','Assessment for deterioration and sepsis','فعّل مسار الإنتان المحلي عند الاشتباه؛ قيّم ABC والوعي والضغط والنبض والتنفس والأكسجة وامتلاء الشعيرات والبول ومصدر العدوى.','Activate local sepsis pathway when suspected; assess ABC, mental status, BP, pulse, respiratory rate, oxygenation, capillary refill, urine output and infection source.','لا تستبعد العلامات الحيوية الطبيعية المبكرة الإنتان إذا كان الاشتباه السريري قائماً.','Normal early observations do not exclude sepsis when clinical concern remains.','هبوط ضغط أو اضطراب وعي أو برودة/تبقع الأطراف أو قلة بول أو تدهور سريع يستدعي تدخلاً إسعافياً.','Hypotension, altered consciousness, mottled/cold extremities, oliguria or rapid deterioration requires emergency response.')],
+        ['https://www.nice.org.uk/guidance/ng253','https://www.who.int/news-room/fact-sheets/detail/sepsis']
+      ));
+
+      // Further conditions added as conservative symptom/history prompts.
+      if ((has('diabetes','diabetic','سكري') || (polyuria && polydipsia)) && (vomiting || abdominal || has('ketone','deep rapid breathing','تنفس عميق','جفاف شديد','dehydration'))) candidates.push(make(
+        'pattern_dka','اشتباه الحماض الكيتوني السكري (DKA): حالة إسعافية','Possible diabetic ketoacidosis (DKA) — emergency assessment',
+        'وجود السكري/أعراض فرط السكر مع القيء أو ألم البطن أو الجفاف أو التنفس العميق قد يثير الاشتباه بـDKA؛ يلزم تقييم فوري ولا يكفي الوصف وحده للتشخيص.',
+        'Diabetes/hyperglycemia symptoms with vomiting, abdominal pain, dehydration or deep breathing may raise concern for DKA; urgent assessment is required and symptoms alone do not diagnose it.',
+        [
+          {id:'dka_glucose',nameAr:'قياس سكر الدم فوراً',nameEn:'Immediate blood glucose',normalRange:'Interpret with ketones and acid-base status'},
+          {id:'dka_ketones',nameAr:'كيتونات الدم (Beta-hydroxybutyrate) أو البول حسب البروتوكول',nameEn:'Blood beta-hydroxybutyrate or urine ketones per pathway',normalRange:'Use local DKA diagnostic criteria'},
+          {id:'dka_vbg',nameAr:'غازات دم وريدية/شريانية وبيكربونات وفجوة أنيونية',nameEn:'Venous/arterial blood gas, bicarbonate and anion gap',normalRange:'Urgent clinician interpretation'},
+          {id:'dka_electrolytes',nameAr:'Electrolytes، وظائف الكلى وتخطيط قلب حسب الحالة',nameEn:'Electrolytes, renal function and ECG as indicated',normalRange:'Monitor potassium and renal status closely'}
+        ],
+        [simpleExam('dka_exam','الحالة العامة والتنفس والترطيب','General status, breathing and hydration','تقييم الجفاف والتنفس والوعي','Assessment of dehydration, breathing and consciousness','قيّم ABC والوعي والنبض والضغط والتنفس وعمقه وعلامات الجفاف والمدخول/الإخراج؛ فعّل مسار الطوارئ عند الاشتباه.','Assess ABCs, mental status, pulse, BP, respiratory rate/depth, dehydration and intake/output; activate emergency pathway if suspected.','لا ينفي غياب التنفس العميق وجود DKA.','Absence of deep breathing does not exclude DKA.','قيء مستمر أو جفاف شديد أو تنفس كوسماول أو اضطراب وعي أو هبوط ضغط يستدعي تقييماً إسعافياً فورياً.','Persistent vomiting, severe dehydration, Kussmaul breathing, altered consciousness or hypotension requires immediate emergency assessment.')],
+        ['https://www.nice.org.uk/guidance/ng17','https://diabetesjournals.org/care']
+      ));
+
+      if (has('vomiting blood','hematemesis','black stool','melena','قيء دموي','براز أسود','نزيف معدة','نزف هضمي')) candidates.push(make(
+        'pattern_gi_bleed','نزيف الجهاز الهضمي: تقييم إسعافي حسب الشدة','Gastrointestinal bleeding — urgent severity assessment',
+        'القيء الدموي أو البراز الأسود قد يشيران إلى نزيف هضمي؛ يجب تقييم الاستقرار الدوري ومصدر النزيف فوراً.',
+        'Hematemesis or black tarry stool may indicate gastrointestinal bleeding; assess hemodynamic stability and source urgently.',
+        [
+          {id:'gib_cbc',nameAr:'CBC والهيموغلوبين مع إعادة القياس حسب النزف',nameEn:'CBC/hemoglobin with repeat testing according to bleeding',normalRange:'Early hemoglobin may not reflect acute blood loss'},
+          {id:'gib_coag',nameAr:'PT/INR وaPTT وفصيلة الدم وتحضير التوافق عند الحاجة',nameEn:'PT/INR, aPTT, blood group and crossmatch when indicated',normalRange:'Follow local major-bleeding pathway'},
+          {id:'gib_renal',nameAr:'Urea/creatinine ووظائف الكبد حسب السياق',nameEn:'Urea/creatinine and liver tests as indicated',normalRange:'Interpret with clinical status'},
+          {id:'gib_scope',nameAr:'تنظير هضمي بعد الإنعاش والتقييم وفق المسار',nameEn:'Endoscopy after resuscitation and assessment per pathway',normalRange:'Timing determined by clinical urgency'}
+        ],
+        [simpleExam('gib_exam','الدورة الدموية والبطن','Circulation and abdomen','تقييم شدة النزف والاستقرار','Bleeding severity and stability assessment','قيّم ABC والضغط والنبض والوعي وامتلاء الشعيرات والجلد البارد وكمية/لون القيء والبراز؛ لا تؤخر الإنعاش والإحالة.','Assess ABCs, BP, pulse, consciousness, capillary refill, cool skin and amount/appearance of vomit/stool; do not delay resuscitation/referral.','العلامات الحيوية الطبيعية لا تستبعد نزيفاً مهماً مبكراً.','Normal vital signs do not exclude significant early bleeding.','إغماء أو هبوط ضغط أو تسرع قلب أو قيء دموي مستمر أو براز أسود مع ضعف يستدعي الطوارئ.','Syncope, hypotension, tachycardia, ongoing hematemesis or melena with weakness requires emergency care.')],
+        ['https://www.nice.org.uk/guidance/cg141','https://www.nice.org.uk/guidance/ng生']
+      ));
+
+      if (has('chronic kidney disease','ckd','renal failure','kidney disease','مرض كلوي مزمن','فشل كلوي','قصور كلوي') || (edema && has('reduced urine','قلة البول','foamy urine','رغوة البول'))) candidates.push(make(
+        'pattern_ckd','مرض كلوي مزمن/تدهور وظيفة الكلى: يحتاج تأكيداً ومقارنة بخط الأساس','Chronic kidney disease / renal impairment — confirm and compare baseline',
+        'وجود تاريخ مرض كلوي أو وذمة مع قلة البول قد يستدعي تقييم وظائف الكلى؛ لا يُشخّص المرض المزمن من قراءة واحدة بل يتطلب الاستمرارية أو دلائل أذية كلوية.',
+        'Known kidney disease or edema with reduced urine may warrant renal assessment; CKD is not diagnosed from one result and requires chronicity or evidence of kidney damage.',
+        [
+          {id:'ckd_creatinine',nameAr:'Creatinine وeGFR مع مقارنة النتائج السابقة',nameEn:'Creatinine and eGFR compared with prior results',normalRange:'Assess chronicity over at least 3 months where applicable'},
+          {id:'ckd_uacr',nameAr:'نسبة ألبومين/كرياتينين البول (uACR)',nameEn:'Urine albumin-to-creatinine ratio (uACR)',normalRange:'Use validated laboratory categories'},
+          {id:'ckd_urinalysis',nameAr:'تحليل بول ومجهر عند الاستطباب',nameEn:'Urinalysis and microscopy when indicated',normalRange:'Interpret with renal history'},
+          {id:'ckd_electrolytes',nameAr:'Electrolytes، bicarbonate وCBC حسب الحالة',nameEn:'Electrolytes, bicarbonate and CBC as indicated',normalRange:'Use local ranges and clinical context'}
+        ],
+        [simpleExam('ckd_exam','الحالة العامة والقلب والأطراف','General status, cardiovascular system and extremities','تقييم احتباس السوائل ومضاعفات المرض الكلوي','Assessment of fluid status and renal complications','راجع ضغط الدم والوزن والوذمة وحالة السوائل وكمية البول والأدوية؛ افحص علامات فقر الدم أو اليوريميا حسب السياق.','Review BP, weight, edema, volume status, urine output and medications; assess for anemia or uremic features as relevant.','الفحص الطبيعي لا يستبعد مرض الكلى المزمن.','A normal examination does not exclude CKD.','انقطاع البول أو ضيق نفس بسبب احتقان أو اضطراب وعي أو ألم صدر/ضعف شديد مع اضطراب شوارد محتمل يستدعي تقييماً عاجلاً.','Anuria, pulmonary edema dyspnea, altered consciousness or severe weakness/chest symptoms with possible electrolyte disturbance requires urgent assessment.')],
+        ['https://www.nice.org.uk/guidance/ng203','https://kdigo.org/guidelines/ckd-evaluation-and-management/']
+      ));
+
+      if (has('stomach ulcer','peptic ulcer','epigastric burning','ألم فم المعدة','قرحة المعدة','قرحة الاثني عشر') && !has('vomiting blood','hematemesis','black stool','melena','قيء دموي','براز أسود')) candidates.push(make(
+        'pattern_peptic_ulcer','قرحة هضمية/عسر هضم: احتمال يحتاج تقييماً','Peptic ulcer disease / dyspepsia — assess and test appropriately',
+        'ألم أو حرقة أعلى البطن قد يتماشيان مع عسر الهضم أو القرحة، لكن يلزم مراجعة الأدوية مثل NSAIDs وعلامات الإنذار وأسباب أخرى.',
+        'Upper abdominal pain or burning may fit dyspepsia or peptic ulcer disease; review NSAID use, alarm features and alternative causes.',
+        [
+          {id:'pud_h_pylori',nameAr:'اختبار H. pylori بالنفَس أو مستضد البراز عند ملاءمته',nameEn:'H. pylori urea breath or stool antigen test when appropriate',normalRange:'Follow medication washout guidance to reduce false negatives'},
+          {id:'pud_cbc',nameAr:'CBC إذا وُجد شحوب أو اشتباه نزف/فقر دم',nameEn:'CBC if pallor or bleeding/anemia is suspected',normalRange:'Interpret with bleeding history'},
+          {id:'pud_endoscopy',nameAr:'تنظير علوي عند علامات الإنذار أو حسب العمر والإرشادات',nameEn:'Upper endoscopy for alarm features or according to age/guidelines',normalRange:'Clinician-directed'}
+        ],
+        [simpleExam('pud_exam','البطن والحالة العامة','Abdomen and general status','تقييم ألم أعلى البطن وعلامات الإنذار','Assessment of epigastric pain and alarm features','حدد موضع الألم وعلاقته بالطعام والأدوية، وافحص البطن واسأل عن عسر البلع والقيء والنزف ونقص الوزن.','Localize pain and relation to meals/medications; examine abdomen and ask about dysphagia, vomiting, bleeding and weight loss.','الفحص الطبيعي لا يستبعد القرحة.','A normal examination does not exclude ulcer disease.','ألم مفاجئ شديد مع تيبس البطن أو قيء دموي أو براز أسود أو إغماء يستدعي تقييماً إسعافياً.','Sudden severe pain with rigid abdomen, hematemesis, melena or syncope requires emergency assessment.')],
+        ['https://www.nice.org.uk/guidance/cg184','https://gi.org/guidelines/']
+      ));
+
+      if (has('urinary retention','cannot urinate','weak urine stream','hesitancy','احتباس البول','صعوبة التبول','ضعف تدفق البول') && has('male','man','رجل','ذكر','prostate','بروستاتا')) candidates.push(make(
+        'pattern_bph','تضخم البروستاتا الحميد/انسداد مخرج المثانة: احتمال يحتاج تقييماً','Benign prostatic hyperplasia / bladder outlet obstruction — assessment',
+        'ضعف تدفق البول أو التردد أو الاحتباس لدى رجل قد يتماشى مع انسداد مخرج المثانة، لكن يجب تقييم العدوى والأدوية والأسباب العصبية أيضاً.',
+        'Weak stream, hesitancy or retention in a male may fit bladder outlet obstruction; infection, medications and neurological causes must also be assessed.',
+        [
+          {id:'bph_urine',nameAr:'تحليل بول لاستبعاد عدوى/دم',nameEn:'Urinalysis to assess infection/hematuria',normalRange:'Interpret clinically'},
+          {id:'bph_renal',nameAr:'وظائف الكلى عند الاحتباس أو الاشتباه بمضاعفات',nameEn:'Renal function if retention or complications are suspected',normalRange:'Compare with baseline'},
+          {id:'bph_pvr',nameAr:'قياس البول المتبقي بعد التبول (Bladder scan/PVR) عند الحاجة',nameEn:'Post-void residual (bladder scan/PVR) when indicated',normalRange:'Interpret with symptoms and local pathway'}
+        ],
+        [simpleExam('bph_exam','البطن والجهاز البولي','Abdomen and urinary system','تقييم احتباس البول وأعراض المخرج','Assessment of urinary retention and outlet symptoms','اسأل عن بداية الأعراض والأدوية والقدرة على التبول؛ افحص أسفل البطن لامتلاء المثانة، والفحص الشرجي فقط عند الاستطباب وبواسطة مختص.','Ask about onset, medications and ability to void; assess suprapubic bladder distension; rectal examination only when indicated by a trained clinician.','غياب انتفاخ المثانة لا ينفي الانسداد.','Absence of palpable bladder distension does not exclude obstruction.','عدم القدرة على التبول مع ألم/انتفاخ أسفل البطن أو حمى أو ألم خاصرة أو تدهور كلوي يستدعي تقييماً عاجلاً.','Inability to urinate with painful suprapubic distension, fever, flank pain or renal deterioration requires urgent assessment.')],
+        ['https://www.nice.org.uk/guidance/cg97','https://uroweb.org/guidelines/management-of-non-neurogenic-male-luts']
+      ));
+
       return candidates.slice(0, 3);
     }
 
@@ -2091,6 +2371,34 @@
       saveState();
     }
 
+    // Local audible alert for the current open browser session only.
+    // Audio is generated with Web Audio after a user interaction; browsers may block it until then.
+    let lastClinicalAlarmKey = '';
+    let clinicalAlarmEnabled = true;
+    function playClinicalAlarm(key = 'critical') {
+      if (!clinicalAlarmEnabled || !key || lastClinicalAlarmKey === key) return;
+      lastClinicalAlarmKey = key;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        [0, 0.24, 0.48].forEach((offset, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(i === 1 ? 880 : 660, now + offset);
+          gain.gain.setValueAtTime(0.0001, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.18, now + offset + 0.025);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.18);
+          osc.connect(gain); gain.connect(ctx.destination);
+          osc.start(now + offset); osc.stop(now + offset + 0.2);
+        });
+        setTimeout(() => ctx.close().catch(() => {}), 1200);
+      } catch (e) { /* sound is best-effort; visual alert remains available */ }
+    }
+    function resetClinicalAlarm(key = '') { lastClinicalAlarmKey = key; }
+
     function evaluateNurseVitalsAlert() {
       const hr = parseInt(document.getElementById('nurse-hr').value || '80', 10);
       const spo2 = parseInt(document.getElementById('nurse-spo2').value || '98', 10);
@@ -2113,15 +2421,18 @@
       const alertText = document.getElementById('nurse-complication-text');
 
       if (score >= 3) {
+        playClinicalAlarm(`nurse-${state.selectedPatientId || 'patient'}-high-risk`);
         badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-100 text-rose-800 border border-rose-300";
         badge.textContent = isAr ? `مؤشر تجريبي: ${score} (خطر تدهور)` : `Demo Alert: ${score} (High Risk)`;
         alertBox.classList.remove('hidden');
         alertText.innerHTML = `<strong>${isAr ? 'تنبيه مضاعفات مبكر:' : 'Early Deterioration Alert:'}</strong> ${reasons.join(' • ')}`;
       } else if (score >= 1) {
+        resetClinicalAlarm();
         badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-100 text-amber-800";
         badge.textContent = isAr ? `مؤشر تجريبي: ${score} (مراقبة)` : `Demo Alert: ${score} (Monitor)`;
         alertBox.classList.add('hidden');
       } else {
+        resetClinicalAlarm();
         badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800";
         badge.textContent = isAr ? `مؤشر تجريبي: 0 (مستقر)` : `Demo Alert: 0 (Stable)`;
         alertBox.classList.add('hidden');

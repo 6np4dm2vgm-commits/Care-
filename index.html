@@ -346,7 +346,7 @@
                   <span data-i18n="aiEngineLabel">محرك التحليل الذكي السريري (AI Clinical Intelligence)</span>
                 </div>
                 <h3 class="text-base font-bold" data-i18n="aiBoxTitle">1. تحليل الأعراض والعلامات الحيوية</h3>
-                <p class="text-xs text-slate-300 mt-0.5" data-i18n="aiBoxDesc">يستخرج أهم 3 أمراض محتملة بناءً على الأعراض السريرية لتختار منها التشخيص المبدئي.</p>
+                <p class="text-xs text-slate-300 mt-0.5" data-i18n="aiBoxDesc">يعرض احتمالات تفريقية محدودة بناءً على أنماط الأعراض المدخلة؛ لا يحسب احتمالات ولا يؤكد التشخيص.</p>
               </div>
               <button id="btn-run-ai" onclick="runAISymptomAnalysis()" class="px-3.5 py-2.5 rounded-xl bg-teal-500 hover:bg-teal-400 active:scale-95 text-slate-950 font-extrabold text-xs shrink-0 transition shadow-sm flex items-center gap-1.5">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -809,7 +809,7 @@
         nurseReturnedSub: "راجع نتائج الفحص البدني للتمريض أدناه وقارنها مع التحاليل لإصدار التقرير النهائي.",
         aiEngineLabel: "محرك التحليل الذكي السريري (AI Clinical Intelligence)",
         aiBoxTitle: "1. تحليل الأعراض والعلامات الحيوية",
-        aiBoxDesc: "يستخرج أهم 3 أمراض محتملة بناءً على الأعراض السريرية لتختار منها التشخيص المبدئي.",
+        aiBoxDesc: "يعرض احتمالات تفريقية محدودة بناءً على أنماط الأعراض المدخلة؛ لا يحسب احتمالات ولا يؤكد التشخيص.",
         runAiBtn: "تحليل الأعراض",
         aiLoading: "جاري تحليل الأعراض والعلامات السريرية واستخراج التشخيصات التفريقية...",
         selectDiseasePrompt: "2. اختر المرض المشتبه به لعرض التحاليل والفحوصات السريرية الخاصة به:",
@@ -1670,13 +1670,14 @@
                   </div>
                   <h4 class="text-xs sm:text-sm font-extrabold text-white">${isAr ? d.nameAr : d.nameEn}</h4>
                 </div>
-                <span class="px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-teal-400/20 text-teal-200 border border-teal-400/30 shrink-0">
-                  ${d.probability}%
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-300/15 text-amber-100 border border-amber-200/30 shrink-0">
+                  ${isAr ? 'احتمال تفريقي' : 'Differential only'}
                 </span>
               </div>
               <p class="text-xs text-slate-300 mt-1.5 leading-relaxed ps-7">
                 ${isAr ? d.reasonAr : d.reasonEn}
               </p>
+              ${d.references?.length ? `<div class="text-[10px] mt-2 ps-7 text-teal-200">${isAr ? 'مراجع إرشادية:' : 'Guidance:'} ${d.references.map((url, i) => `<a href="${url}" target="_blank" rel="noopener noreferrer" class="underline hover:text-white">${new URL(url).hostname}</a>`).join(' · ')}</div>` : ''}
             </div>
           `;
         }).join('');
@@ -1767,156 +1768,103 @@
     }
 
     // AI Clinical Analysis (Generates Top 3 Possible Diseases + Tailored Labs & Exams)
+    // Conservative, transparent symptom-pattern support. This is NOT a validated
+    // diagnostic model and intentionally does not calculate or display probabilities.
+    function buildClinicalPatternSuggestions(patient) {
+      const raw = [getLocalizedText(patient.symptoms), getLocalizedText(patient.history)].join(' ').toLowerCase();
+      const has = (...terms) => terms.some(t => raw.includes(t));
+      const v = patient.vitals || {};
+      const fever = Number(v.temp) >= 38;
+      const cough = has('cough', 'سعال', 'كحة');
+      const dyspnea = has('shortness of breath', 'dyspnea', 'ضيق التنفس', 'ضيق نفس');
+      const soreThroat = has('sore throat', 'throat pain', 'احتقان الحلق', 'ألم الحلق');
+      const myalgia = has('myalgia', 'muscle pain', 'آلام العضلات', 'ألم عضلي');
+      const abdominal = has('abdominal pain', 'stomach pain', 'ألم بطني', 'ألم البطن', 'وجع بطن');
+      const rlq = has('right lower quadrant', 'rlq', 'الربع السفلي الأيمن', 'أسفل البطن الأيمن');
+      const migration = has('migrat', 'انتقل', 'حول السرة');
+      const nausea = has('nausea', 'غثيان');
+      const diarrhea = has('diarrhea', 'إسهال', 'اسهال');
+      const vomiting = has('vomiting', 'قيء', 'استفراغ');
+      const candidates = [];
+      const make = (id, ar, en, reasonAr, reasonEn, labs, exams, refs) => ({
+        id, nameAr: ar, nameEn: en, probability: null, reasonAr, reasonEn,
+        labs, exams, references: refs
+      });
+      const simpleExam = (id, regionAr, regionEn, titleAr, titleEn, stepsAr, stepsEn, normalAr, normalEn, abnormalAr, abnormalEn) => ({
+        id, regionAr, regionEn, titleAr, titleEn, stepsAr, stepsEn, normalAr, normalEn, abnormalAr, abnormalEn
+      });
+
+      if (cough || dyspnea || soreThroat) {
+        if (fever && (myalgia || has('chills', 'قشعريرة', 'صداع'))) candidates.push(make(
+          'pattern_influenza', 'الإنفلونزا: احتمال تفريقي يحتاج تأكيداً', 'Influenza — differential to assess',
+          'وجود حمى مع أعراض تنفسية وأعراض جهازية مثل آلام العضلات/القشعريرة قد يتماشى مع الإنفلونزا، لكنه غير نوعي ولا يؤكدها.',
+          'Fever with respiratory and systemic symptoms (e.g., myalgia/chills) can be compatible with influenza but is nonspecific.',
+          [{id:'flu_pcr',nameAr:'اختبار جزيئي للإنفلونزا عند ملاءمته سريرياً',nameEn:'Influenza molecular test when clinically indicated',normalRange:'Not detected'}],
+          [simpleExam('flu_resp','الجهاز التنفسي','Respiratory system','تقييم التنفس والبلعوم','Respiratory and throat assessment','قيّم معدل وجهد التنفس، واستمع للرئتين وافحص البلعوم حسب البروتوكول.','Assess respiratory rate/work, auscultate lungs, and inspect throat per protocol.','تنفس مريح دون علامات جهد أو نقص أكسجة.','Comfortable breathing without increased work or hypoxemia.','ضيق نفس أو جهد تنفسي أو نقص أكسجة يستلزم تقييماً عاجلاً.','Dyspnea, increased work of breathing, or hypoxemia requires urgent assessment.')],
+          ['https://www.cdc.gov/flu/hcp/testing-methods/index.html']
+        ));
+        if (cough && (fever || dyspnea)) candidates.push(make(
+          'pattern_pneumonia', 'التهاب رئوي: يجب تقييمه عند وجود مؤشرات مناسبة', 'Pneumonia — assess if clinically indicated',
+          'السعال مع الحمى أو ضيق النفس قد يستدعي تقييم التهاب رئوي؛ لا يمكن تأكيده من الأعراض وحدها، ويعتمد التقييم على الفحص والتصوير عند الحاجة.',
+          'Cough with fever or dyspnea may warrant assessment for pneumonia; symptoms alone cannot confirm it. Examination and imaging may be needed.',
+          [{id:'cxr_assess',nameAr:'تصوير الصدر عند وجود استطباب سريري',nameEn:'Chest imaging when clinically indicated',normalRange:'Interpret in clinical context'}],
+          [simpleExam('pneumonia_chest','الصدر والرئتان','Chest and lungs','فحص الصدر والتنفس','Chest and respiratory examination','قيّم معدل التنفس، جهد التنفس، تشبع الأكسجين، وأصغِ لأصوات الرئة.','Assess respiratory rate, work of breathing, oxygen saturation, and lung sounds.','أصوات تنفس دون علامات موضعية غير طبيعية.','No focal abnormal respiratory findings.','خراخر موضعية أو نقص أكسجة أو جهد تنفسي؛ اربطها ببقية التقييم.','Focal crackles, hypoxemia, or increased work; interpret with full assessment.')],
+          ['https://www.nice.org.uk/guidance/ng138']
+        ));
+        if (cough || soreThroat) candidates.push(make(
+          'pattern_viral_uri', 'عدوى فيروسية تنفسية (تشمل كوفيد-19): احتمال تفريقي', 'Acute viral respiratory infection (including COVID-19)',
+          'الأعراض التنفسية العلوية أو السعال قد تحدث في عدوى فيروسية متعددة؛ لا يمكن تمييز كوفيد عن غيره بالأعراض وحدها، ويُستخدم الاختبار حسب السياق والإرشادات.',
+          'Upper respiratory symptoms or cough can occur with many viruses. COVID-19 cannot be distinguished by symptoms alone; test according to context and guidance.',
+          [{id:'viral_test',nameAr:'اختبار SARS-CoV-2 أو لوحة فيروسية حسب الاستطباب',nameEn:'SARS-CoV-2 or respiratory viral testing as indicated',normalRange:'Not detected'}],
+          [simpleExam('viral_resp','الجهاز التنفسي','Respiratory system','تقييم الأعراض التنفسية والأكسجة','Respiratory and oxygenation assessment','افحص العلامات الحيوية وتشبع الأكسجين وجهد التنفس.','Review vital signs, oxygen saturation, and work of breathing.','استقرار العلامات الحيوية وعدم وجود جهد تنفسي.','Stable observations without respiratory distress.','انخفاض الأكسجة أو تدهور التنفس يستلزم تقييماً عاجلاً.','Low oxygen saturation or worsening breathing requires urgent assessment.')],
+          ['https://www.cdc.gov/covid/hcp/clinical-care/index.html']
+        ));
+      }
+      if (abdominal && (rlq || migration)) candidates.push(make(
+        'pattern_appendicitis', 'التهاب الزائدة الدودية: يجب استبعاده بشكل عاجل عند الاشتباه', 'Appendicitis — urgent assessment if suspected',
+        'ألم البطن المتمركز في الربع السفلي الأيمن أو انتقال الألم من حول السرة قد يثير الاشتباه بالتهاب الزائدة، لكنه لا يثبت التشخيص.',
+        'Right-lower-quadrant pain or migration from periumbilical pain can raise concern for appendicitis but does not establish the diagnosis.',
+        [{id:'cbc_appendix',nameAr:'CBC وCRP كجزء من التقييم',nameEn:'CBC and CRP as part of assessment',normalRange:'Interpret with examination; normal results do not always exclude disease'},{id:'imaging_appendix',nameAr:'تصوير البطن حسب تقييم الطبيب',nameEn:'Abdominal imaging as determined by clinician',normalRange:'Interpret with clinical findings'}],
+        [simpleExam('abd_assess','البطن','Abdomen','فحص البطن بواسطة ممارس مؤهل','Abdominal examination by qualified clinician','قيّم موضع الألم والحراسة العضلية والعلامات البريتونية بواسطة ممارس مؤهل؛ تجنب تكرار المناورات المؤلمة.','Assess pain location, guarding, and peritoneal signs by a qualified clinician; avoid repeated painful maneuvers.','بطن لين دون إيلام موضّع أو علامات بريتونية.','Soft abdomen without focal tenderness or peritoneal signs.','إيلام موضّع شديد أو حراسة/تيبس أو علامات بريتونية تستدعي تقييماً عاجلاً.','Severe focal tenderness, guarding/rigidity, or peritoneal signs require urgent assessment.')],
+        ['https://www.nhs.uk/conditions/appendicitis/']
+      ));
+      if (abdominal && (diarrhea || vomiting)) candidates.push(make(
+        'pattern_gastroenteritis', 'التهاب معدة وأمعاء: احتمال تفريقي', 'Gastroenteritis — differential to consider',
+        'ألم البطن مع الإسهال أو القيء قد يتماشى مع التهاب المعدة والأمعاء، لكن يجب تقييم الجفاف واستبعاد الأسباب الأخطر خصوصاً الألم الموضّع.',
+        'Abdominal pain with diarrhea or vomiting can fit gastroenteritis; assess dehydration and exclude more serious causes, especially focal pain.',
+        [{id:'electrolytes_gi',nameAr:'الشوارد ووظائف الكلى عند وجود جفاف أو أعراض شديدة',nameEn:'Electrolytes and renal function if dehydrated or severely unwell',normalRange:'Interpret against local laboratory ranges'}],
+        [simpleExam('hydration_exam','الحالة العامة والترطيب','General status and hydration','تقييم الترطيب والحالة العامة','Hydration and general assessment','قيّم العلامات الحيوية، الأغشية المخاطية، المدخول والإخراج، والدوخة.','Assess vital signs, mucous membranes, intake/output, and dizziness.','لا توجد علامات سريرية واضحة للجفاف.','No clear clinical signs of dehydration.','هبوط ضغط أو قلة بول أو خمول أو علامات جفاف شديد تستلزم تقييماً عاجلاً.','Hypotension, reduced urine, lethargy, or severe dehydration needs urgent assessment.')],
+        ['https://www.nhs.uk/conditions/diarrhoea-and-vomiting/']
+      ));
+      return candidates.slice(0, 3);
+    }
+
     async function runAISymptomAnalysis() {
       if (state.role !== 'doctor') return;
       const p = state.patients.find(item => item.id === state.selectedPatientId);
       if (!p) return;
-
       document.getElementById('ai-loading-box').classList.remove('hidden');
       document.getElementById('ai-conditions-container').classList.add('hidden');
-
-      const prompt = `You are a clinical diagnostic engine. Analyze this patient and return ONLY valid JSON (no markdown) with an array "differentials" of top 3 conditions.
-Patient: Age ${p.age}, Gender ${p.gender}, Symptoms: ${getLocalizedText(p.symptoms)}, History: ${getLocalizedText(p.history)}, Vitals: BP ${p.vitals.bp}, HR ${p.vitals.hr}, Temp ${p.vitals.temp}C, SpO2 ${p.vitals.spo2}%, RR ${p.vitals.rr}.
-Each item in "differentials" must have:
-id (string), nameAr (string), nameEn (string), probability (number), reasonAr (string), reasonEn (string),
-labs: array of 2-3 objects { id, nameAr, nameEn, normalRange },
-exams: array of 2 objects { id, regionAr, regionEn, titleAr, titleEn, stepsAr, stepsEn, normalAr, normalEn, abnormalAr, abnormalEn }.`;
-
-      let parsedDifferentials = null;
-
-      try {
-        const apiKey = ""; // Configure a secure server-side key before enabling live AI.
-        if (!apiKey) throw new Error('Live AI is not configured; using clearly labeled demo suggestions.');
-        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
-        const response = await fetch(apiUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: "application/json" }
-          })
-        });
-        if (response.ok) {
-          const result = await response.json();
-          const txt = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (txt) {
-            const obj = JSON.parse(txt);
-            if (Array.isArray(obj.differentials) && obj.differentials.length > 0) {
-              parsedDifferentials = obj.differentials;
-            }
-          }
-        }
-      } catch (e) {
-        // Silent fallback to curated clinical knowledge engine
-      }
-
-      const usedDemoSuggestions = !parsedDifferentials;
-      if (!parsedDifferentials) {
-        parsedDifferentials = [
-          {
-            id: "dx_influenza",
-            nameAr: "الإنفلونزا الموسمية الحادة (Acute Influenza)",
-            nameEn: "Acute Seasonal Influenza",
-            probability: 78,
-            reasonAr: "بداية مفاجئة لحمى مرتفعة (39.1°C) مع آلام عضلية ومفصلية شديدة، صداع جبهي، وسعال جاف.",
-            reasonEn: "Abrupt onset of high fever (39.1°C), severe myalgia/arthralgia, frontal headache, and dry cough.",
-            labs: [
-              { id: "rapid_flu", nameAr: "مسحة الإنفلونزا السريعة / PCR (Nasopharyngeal Swab)", nameEn: "Rapid Influenza Diagnostic Test / RT-PCR", normalRange: "Negative for Influenza A/B" },
-              { id: "cbc_flu", nameAr: "تعداد الدم الكامل (CBC)", nameEn: "Complete Blood Count (CBC)", normalRange: "WBC: 4.5 - 11.0 x10^9/L (Normal or mild leukopenia)" },
-              { id: "crp_flu", nameAr: "مؤشر الالتهاب (CRP)", nameEn: "C-Reactive Protein (CRP)", normalRange: "< 10 mg/L (Mildly elevated in viral illness)" }
-            ],
-            exams: [
-              {
-                id: "ex_pharynx",
-                regionAr: "البلعوم والغدد اللمفاوية العنقية (Oropharynx & Neck)",
-                regionEn: "Oropharynx & Cervical Lymph Nodes",
-                titleAr: "فحص احتقان البلعوم والغدد اللمفاوية",
-                titleEn: "Oropharyngeal & Cervical Lymph Node Exam",
-                stepsAr: "1. استخدم خافض اللسان ومصباح الفحص لملاحظة جدار البلعوم الخلفي واللوزتين.\n2. جس الغدد اللمفاوية العنقية الأمامية والخلفية بلطف بأطراف الأصابع.",
-                stepsEn: "1. Use tongue depressor and penlight to inspect posterior pharynx and tonsils.\n2. Gently palpate anterior and posterior cervical lymph nodes.",
-                normalAr: "غشاء مخاطي وردي رطب دون صديد أو تضخم عقدي مؤلم.",
-                normalEn: "Pink, moist mucosa without exudates or tender lymphadenopathy.",
-                abnormalAr: "احمرار منتشر في البلعوم دون صديد بكتيري، مع تضخم طفيف في العقد العنقية.",
-                abnormalEn: "Diffuse pharyngeal erythema without purulent exudate; mild tender cervical nodes."
-              },
-              {
-                id: "ex_chest_flu",
-                regionAr: "الرئتين والصدر (Anterior & Posterior Chest)",
-                regionEn: "Anterior & Posterior Thorax",
-                titleAr: "تسمع أصوات التنفس لاستبعاد الالتهاب الرئوي",
-                titleEn: "Lung Auscultation (Rule Out Secondary Pneumonia)",
-                stepsAr: "1. ضع السماعة الطبية على 6 مواضع متناظرة في الظهر وموضعين في الصدر الأمامي.\n2. اطلب من المريض أخذ نفس عميق من الفم في كل موضع.",
-                stepsEn: "1. Place stethoscope across 6 symmetric posterior lung fields and 2 anterior fields.\n2. Instruct patient to take deep breaths through mouth at each site.",
-                normalAr: "أصوات تنفس حويصلية صافية (Clear Vesicular Breath Sounds) في الجانبين.",
-                normalEn: "Clear vesicular breath sounds bilaterally without crackles or wheezes.",
-                abnormalAr: "وجود خراخر موضعية (Crackles) أو أصوات قصبية تشير لمضاعفة رئوية.",
-                abnormalEn: "Focal crackles or bronchial breath sounds suggesting secondary pneumonia."
-              }
-            ]
-          },
-          {
-            id: "dx_pneumonia",
-            nameAr: "الالتهاب الرئوي المكتسب من المجتمع (Community-Acquired Pneumonia)",
-            nameEn: "Community-Acquired Pneumonia (CAP)",
-            probability: 15,
-            reasonAr: "حمى مرتفعة وسعال مع تسارع في التنفس (RR 20) والنبض (HR 102) يتطلب استبعاد إصابة نسيج الرئة.",
-            reasonEn: "High fever and cough with tachypnea (RR 20) and tachycardia (HR 102) requiring parenchymal rule-out.",
-            labs: [
-              { id: "cxr", nameAr: "صورة أشعة للصدر (Chest X-Ray PA & Lateral)", nameEn: "Chest X-Ray (PA & Lateral)", normalRange: "Clear lung fields, no focal consolidation" },
-              { id: "procalcitonin", nameAr: "بروكالسيتونين (Procalcitonin)", nameEn: "Serum Procalcitonin", normalRange: "< 0.10 ng/mL (Elevated in bacterial pneumonia)" }
-            ],
-            exams: [
-              {
-                id: "ex_percussion",
-                regionAr: "قاعدتي الرئتين (Posterior Lung Bases)",
-                regionEn: "Posterior Lung Bases",
-                titleAr: "القرع الصدري وتسمع الخراخر (Chest Percussion & Crackles)",
-                titleEn: "Chest Percussion & Crackles Auscultation",
-                stepsAr: "1. اقرع بين الأضلاع في الظهر من الأعلى للأسفل للمقارنة بين الجانبين.\n2. استمع لنهاية الشهيق في قاعدتي الرئتين.",
-                stepsEn: "1. Percuss intercostal spaces posteriorly comparing left vs. right.\n2. Auscultate late inspiration at both lung bases.",
-                normalAr: "رنين صدري متساوٍ (Resonance) وأصوات تنفس صافية.",
-                normalEn: "Symmetric resonance on percussion and clear breath sounds.",
-                abnormalAr: "أصمية موضعية عند القرع (Dullness) مع خراخر رطبة (Rales/Crackles).",
-                abnormalEn: "Focal dullness to percussion with inspiratory crackles."
-              }
-            ]
-          },
-          {
-            id: "dx_covid",
-            nameAr: "عدوى فيروسية تنفسية حادة (COVID-19 / Viral URI)",
-            nameEn: "Acute Viral Respiratory Infection (COVID-19)",
-            probability: 7,
-            reasonAr: "تشابه الأعراض الجهازية والحمى والسعال الجاف مع تراجع طفيف في الأكسجة (96%).",
-            reasonEn: "Overlapping systemic fever, myalgia, dry cough, and borderline SpO2 (96%).",
-            labs: [
-              { id: "covid_pcr", nameAr: "فحص PCR التنفسي (Respiratory Viral Panel)", nameEn: "Respiratory Viral PCR Panel", normalRange: "Not Detected" }
-            ],
-            exams: [
-              {
-                id: "ex_spo2_walk",
-                regionAr: "الأطراف والأكسجة المحيطية (Peripheral Perfusion & SpO2)",
-                regionEn: "Peripheral Perfusion & Pulse Oximetry",
-                titleAr: "قياس الأكسجة وزمن امتلاء الشعيرات (Capillary Refill)",
-                titleEn: "Pulse Oximetry & Capillary Refill Check",
-                stepsAr: "1. افحص أظافر اليدين والشفاه لملاحظة أي ازرقاق.\n2. اضغط على ظفر الإصبع 5 ثوانٍ وقس زمن عودة اللون الوردي.",
-                stepsEn: "1. Inspect nail beds and lips for cyanosis.\n2. Compress nail bed for 5 seconds and measure capillary refill time.",
-                normalAr: "SpO2 >= 95% وزمن امتلاء الشعيرات أقل من ثانيتين.",
-                normalEn: "SpO2 >= 95% and capillary refill < 2 seconds.",
-                abnormalAr: "انخفاض الأكسجة دون 94% أو بطء امتلاء الشعيرات > 3 ثوانٍ.",
-                abnormalEn: "SpO2 < 94% or delayed capillary refill > 3 seconds."
-              }
-            ]
-          }
-        ];
-      }
-
-      p.differentials = parsedDifferentials;
+      // Never use canned diseases or fabricated percentages as if they were patient-specific AI output.
+      await new Promise(resolve => setTimeout(resolve, 150));
+      const suggestions = buildClinicalPatternSuggestions(p);
+      p.differentials = suggestions;
+      p.selectedDiseaseId = null;
       saveState();
       document.getElementById('ai-loading-box').classList.add('hidden');
       renderDoctorWorkspace(p);
+      if (!suggestions.length) {
+        showToast(state.lang === 'ar'
+          ? 'لم تتوفر مطابقة كافية ضمن الأنماط المحدودة. أدخل وصفاً أدق للأعراض والعلامات الحيوية واطلب التقييم السريري.'
+          : 'No supported pattern match. Add clearer symptoms and vital signs and complete clinical assessment.', 'warn');
+      } else {
+        showToast(state.lang === 'ar'
+          ? 'تم عرض احتمالات تفريقية مرتبطة بالكلمات والأعراض المدخلة، دون نسب احتمالية.'
+          : 'Pattern-based differentials generated without probability estimates.', 'info');
+      }
       addAudit(
-        `تشغيل التحليل السريري للأعراض للمريض ${p.id} واستخراج 3 تشخيصات محتملة`,
-        `Analyzed signs & symptoms for ${p.id} and generated 3 differential diagnoses`
+        `تشغيل مطابقة أنماط سريرية محدودة للمريض ${p.id} (ليست تشخيصاً آلياً مؤكداً)`,
+        `Ran limited clinical pattern matching for ${p.id} (not a validated diagnostic model)`
       );
     }
 

@@ -1809,21 +1809,66 @@
         .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
         .replace(/[ًٌٍَُِّْـ]/g, ' ').replace(/[،؛,.!?()\[\]{}:]/g, ' ')
         .replace(/\s+/g, ' ').trim();
-      const has = (...terms) => terms.some(t => raw.includes(String(t).toLowerCase()
+      const normalizeClinicalText = value => String(value || '').toLowerCase()
         .normalize('NFD').replace(/[\u064B-\u065F\u0670]/g, '')
-        .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')));
+        .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+        .replace(/[ًٌٍَُِّْـ]/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .replace(/\s+/g, ' ').trim();
+      const normalizedRaw = normalizeClinicalText(rawSource);
+      // Common patient wording, dialect, spelling and English/Arabic equivalents.
+      // These aliases broaden retrieval but do not establish a diagnosis.
+      const clinicalAliases = [
+        ['fever','حمى','حرارة','سخونة','حرارته مرتفعة','ارتفاع الحرارة'],
+        ['cough','سعال','كحة','كحه','يكح','كحّة'],
+        ['dyspnea','shortness of breath','ضيق التنفس','ضيق نفس','كتمة','نهجان','نهجة','صعوبة التنفس','مش قادر اتنفس','نفس قصير'],
+        ['sore throat','throat pain','ألم الحلق','وجع الحلق','احتقان الحلق','حرقان الحلق'],
+        ['myalgia','muscle pain','الم العضلات','وجع العضلات','تكسير الجسم','جسمه مكسر'],
+        ['abdominal pain','stomach pain','الم البطن','وجع بطن','مغص','مغص البطن','وجع المعدة','الم المعدة'],
+        ['nausea','غثيان','نفسه يرجع','حاسس بالغثيان'],
+        ['vomiting','قيء','استفراغ','ترجيع','يرجع'],
+        ['diarrhea','اسهال','إسهال','بطنه سايبة'],
+        ['headache','صداع','وجع راس','الم راس','وجع الرأس','صداع نصفي'],
+        ['dizziness','vertigo','دوخة','دوار','دوخان','عدم اتزان','لفه'],
+        ['chest pain','الم الصدر','وجع صدر','وجع بالصدر','ضغط الصدر','ثقل الصدر','كتمة بالصدر'],
+        ['palpitations','خفقان','دقات القلب سريعة','قلبي بدق بسرعة','تسارع القلب'],
+        ['fatigue','tiredness','تعب','تعبان','ارهاق','إرهاق','خمول','وهن','ضعف عام'],
+        ['dysuria','burning urination','حرقة البول','حرقان البول','حرقان اثناء التبول','الم التبول','وجع اثناء التبول'],
+        ['urinary frequency','كثرة التبول','تبول كثير','بدخل الحمام كثير'],
+        ['flank pain','الم الخاصرة','وجع الخاصرة','وجع الجنب','الم الجنب'],
+        ['rash','طفح','طفح جلدي','حساسية جلد','حكة','حكه','هرش'],
+        ['joint pain','الم المفاصل','وجع مفاصل','الم مفصل','وجع المفصل'],
+        ['back pain','الم الظهر','وجع الظهر','الم اسفل الظهر','وجع اسفل الظهر'],
+        ['edema','swelling','تورم','انتفاخ','نفخة بالرجل','ورم بالرجل','تورم القدم','تورم الساق'],
+        ['wheezing','wheeze','صفير','ازيز','صفير بالصدر'],
+        ['sputum','بلغم','قشع'],
+        ['chills','قشعريرة','رعشة','رجفة مع حرارة'],
+        ['polyuria','كثرة التبول','تبول كثير'],
+        ['polydipsia','عطش شديد','عطش كثير']
+      ];
+      const normalizeTerm = normalizeClinicalText;
+      const has = (...terms) => {
+        const expanded = new Set(terms.map(normalizeTerm).filter(Boolean));
+        for (const group of clinicalAliases) {
+          const normalizedGroup = group.map(normalizeTerm);
+          if (normalizedGroup.some(alias => expanded.has(alias)) || normalizedGroup.some(alias =>
+            Array.from(expanded).some(term => term && (term.includes(alias) || alias.includes(term))))) {
+            normalizedGroup.forEach(alias => expanded.add(alias));
+          }
+        }
+        return Array.from(expanded).some(term => term.length >= 2 && normalizedRaw.includes(term));
+      };
       const v = patient.vitals || {};
       const fever = Number(v.temp) >= 38;
-      const cough = has('cough', 'سعال', 'كحة');
-      const dyspnea = has('shortness of breath', 'dyspnea', 'ضيق التنفس', 'ضيق نفس');
+      const cough = has('cough', 'سعال', 'كحة', 'كحه', 'يكح');
+      const dyspnea = has('shortness of breath', 'dyspnea', 'ضيق التنفس', 'ضيق نفس', 'كتمة', 'نهجان', 'صعوبة التنفس', 'مش قادر اتنفس');
       const soreThroat = has('sore throat', 'throat pain', 'احتقان الحلق', 'ألم الحلق');
       const myalgia = has('myalgia', 'muscle pain', 'آلام العضلات', 'ألم عضلي');
-      const abdominal = has('abdominal pain', 'stomach pain', 'ألم بطني', 'ألم البطن', 'وجع بطن');
+      const abdominal = has('abdominal pain', 'stomach pain', 'ألم بطني', 'ألم البطن', 'وجع بطن', 'مغص', 'وجع المعدة', 'ألم المعدة');
       const rlq = has('right lower quadrant', 'rlq', 'الربع السفلي الأيمن', 'أسفل البطن الأيمن');
       const migration = has('migrat', 'انتقل', 'حول السرة');
-      const nausea = has('nausea', 'غثيان');
-      const diarrhea = has('diarrhea', 'إسهال', 'اسهال');
-      const vomiting = has('vomiting', 'قيء', 'استفراغ');
+      const nausea = has('nausea', 'غثيان', 'حاسس بالغثيان', 'نفسه يرجع');
+      const diarrhea = has('diarrhea', 'إسهال', 'اسهال', 'بطنه سايبة');
+      const vomiting = has('vomiting', 'قيء', 'استفراغ', 'ترجيع', 'يرجع');
       const candidates = [];
       const make = (id, ar, en, reasonAr, reasonEn, labs, exams, refs) => ({
         id, nameAr: ar, nameEn: en, probability: null, reasonAr, reasonEn,
@@ -2236,6 +2281,39 @@
         [{id:'edema_tests','nameAr':'وظائف كلى وكبد، بول/ألبومين، BNP أو دوبلر حسب النمط والفحص','nameEn':'Renal/liver tests, urine/protein, BNP or Doppler guided by pattern and examination','normalRange':'No universal edema panel'}],
         [simpleExam('edema_exam','القلب والرئتان والأطراف','Cardiovascular, respiratory and extremities','فحص الوذمة','Edema examination','حدد التوزيع والجهة ودرجة الانطباع، وافحص النبضات والجلد وأصغِ للقلب والرئتين وراجع الوزن.','Map distribution/laterality and pitting; assess pulses/skin, auscultate heart/lungs and review weight.','تورم أحادي أو ثنائي له أسباب مختلفة ويحتاج تقييماً موجهاً.','Unilateral and bilateral swelling have different causes and need targeted assessment.','تورم ساق مفاجئ أحادي أو ألم صدر/ضيق نفس أو تورم وجه/لسان يستدعي تقييماً عاجلاً.','Sudden unilateral leg swelling, chest pain/dyspnea or face/tongue swelling requires urgent assessment.')],
         ['https://www.nhs.uk/conditions/swollen-ankles-feet-and-legs/']));
+
+      // Broad symptom-family fallbacks: retrieve clinically relevant differentials
+      // for common single symptoms instead of returning an empty/failed match.
+      if (!candidates.length && rawSource.trim()) {
+        if (cough || dyspnea || wheeze || has('بلغم','احتقان','رشح','سيلان الانف','انسداد الانف')) candidates.push(make(
+          'pattern_respiratory_broad','أعراض تنفسية: عدوى فيروسية أو ربو أو التهاب رئوي أو أسباب أخرى','Respiratory symptoms — viral illness, asthma, pneumonia or other causes',
+          'توجد أعراض تنفسية عامة؛ يلزم ربطها بالمدة والحرارة والأكسجة والفحص وعوامل الخطورة لتحديد الاحتمالات الأقرب.',
+          'Respiratory symptoms are present; duration, temperature, oxygenation, examination and risk factors are needed to narrow the differential.',
+          [{id:'resp_vitals',nameAr:'قياس SpO₂ ومعدل التنفس والحرارة؛ تصوير الصدر أو الاختبارات الفيروسية حسب الاستطباب',nameEn:'Measure SpO₂, respiratory rate and temperature; chest imaging or viral tests as indicated',normalRange:'Interpret with age, baseline and clinical context'}],
+          [simpleExam('resp_broad_exam','الصدر والجهاز التنفسي','Chest and respiratory system','فحص تنفسي موجه','Focused respiratory examination','قيّم جهد التنفس والقدرة على الكلام ومعدل التنفس وSpO₂ وأصغِ للرئتين.', 'Assess work of breathing, speech, respiratory rate, SpO₂ and lung sounds.','لا يوجد جهد تنفسي أو نقص أكسجة واضح.','No obvious respiratory distress or hypoxemia.','زرقة أو صعوبة كلام أو إنهاك أو انخفاض أكسجة أو تدهور سريع يستدعي تقييماً إسعافياً.','Cyanosis, inability to speak, exhaustion, low oxygen or rapid deterioration requires emergency assessment.')],
+          ['https://www.nice.org.uk/guidance/ng138','https://www.cdc.gov/respiratory-viruses/']));
+        if (!candidates.length && (abdominal || nausea || vomiting || diarrhea)) candidates.push(make(
+          'pattern_gi_broad','أعراض هضمية: اضطراب معدي معوي أو أسباب بطنية أخرى','Gastrointestinal symptoms — gastroenteritis or other abdominal causes',
+          'توجد أعراض هضمية لكن النمط لا يكفي لتحديد السبب؛ يجب تحديد موضع الألم والجفاف والحمى والقيء/الإسهال وعلامات البطن الحادة.',
+          'Gastrointestinal symptoms are present but do not identify a cause; characterize pain location, hydration, fever, vomiting/diarrhea and acute-abdomen signs.',
+          [{id:'gi_broad_labs',nameAr:'شوارد ووظائف كلى أو CBC أو اختبارات أخرى حسب الشدة والفحص؛ لا تطلبها روتينياً لكل حالة',nameEn:'Electrolytes/renal function, CBC or other tests guided by severity and examination; not routine for everyone',normalRange:'Clinician-directed'}],
+          [simpleExam('gi_broad_exam','البطن والترطيب','Abdomen and hydration','فحص الأعراض الهضمية','Gastrointestinal symptom assessment','حدد موضع الألم وبدايته، وافحص البطن والترطيب والعلامات الحيوية وكمية البول.', 'Localize pain and onset; assess abdomen, hydration, vital signs and urine output.','لا توجد علامات جفاف أو علامات بريتونية.','No dehydration or peritoneal signs.','ألم شديد موضّع أو تيبس البطن أو قيء مستمر أو دم بالبراز أو علامات جفاف شديد تستدعي تقييماً عاجلاً.','Severe focal pain, rigid abdomen, persistent vomiting, blood in stool or severe dehydration requires urgent assessment.')],
+          ['https://www.nhs.uk/conditions/diarrhoea-and-vomiting/']));
+        if (!candidates.length && (headache || dizziness || neuroDeficit)) candidates.push(make(
+          'pattern_neurological_broad','أعراض عصبية/صداع: صداع أولي أو سبب عصبي/وعائي يجب تقييمه','Neurological symptoms/headache — primary headache or neurological/vascular cause',
+          'الأعراض العصبية والصداع تحتاج تحديد البداية والفحص العصبي والسياق؛ لا يمكن تحديد السبب من وصف مختصر فقط.',
+          'Neurological symptoms and headache require onset characterization, neurological examination and context; a brief description cannot identify the cause.',
+          [{id:'neuro_broad_tests',nameAr:'فحوصات وتصوير عصبي حسب البداية والفحص وعلامات الخطر؛ لا يوجد اختبار روتيني واحد',nameEn:'Neurological tests/imaging guided by onset, examination and red flags; no single routine test',normalRange:'Urgency determined clinically'}],
+          [simpleExam('neuro_broad_exam','الجهاز العصبي','Neurological system','فحص عصبي أولي','Initial neurological examination','قيّم الوعي والكلام والحدقتين وحركة الوجه والقوة والإحساس والتوازن والمشية حسب الأمان.', 'Assess consciousness, speech, pupils, facial movement, power, sensation, balance and gait when safe.','لا يوجد عجز عصبي بؤري واضح بالفحص الأولي.','No obvious focal neurological deficit on initial examination.','ضعف مفاجئ بجهة واحدة أو اضطراب كلام أو صداع صاعق أو اضطراب وعي يستدعي الإسعاف فوراً.','Sudden one-sided weakness, speech disturbance, thunderclap headache or altered consciousness requires emergency response.')],
+          ['https://www.nice.org.uk/guidance/ng128','https://www.nice.org.uk/guidance/cg150']));
+        if (!candidates.length && (fatigue || pallor || has('weight loss','نقص وزن','نزول وزن','فقدان وزن'))) candidates.push(make(
+          'pattern_general_symptoms','أعراض عامة مثل التعب أو الشحوب أو نقص الوزن: أسباب دموية أو استقلابية أو التهابية وغيرها','General symptoms — hematologic, metabolic, inflammatory and other causes',
+          'الأعراض العامة غير نوعية؛ يعتمد التقييم على المدة والعمر والأدوية والنزف والتغذية والأعراض المصاحبة والفحص.',
+          'General symptoms are nonspecific; assessment depends on duration, age, medications, bleeding, nutrition, associated symptoms and examination.',
+          [{id:'general_symptom_labs',nameAr:'قد تشمل CBC أو سكر أو وظائف الغدة/الكلى أو الحديد حسب القصة والفحص فقط',nameEn:'May include CBC, glucose, thyroid/renal tests or iron studies guided by history and examination',normalRange:'Avoid indiscriminate panels'}],
+          [simpleExam('general_symptom_exam','التقييم العام','General assessment','تقييم الأعراض العامة','General symptom assessment','راجع الوزن والتغذية والنوم والأدوية والنزف والحمى وافحص الشحوب والعقد اللمفاوية حسب الشكوى.', 'Review weight, nutrition, sleep, medications, bleeding and fever; examine pallor and lymph nodes as relevant.','لا توجد علامات إنذار ظاهرة بالفحص الأولي.','No obvious red flags on initial examination.','إغماء أو ضيق نفس شديد أو نزف ظاهر أو نقص وزن سريع غير مفسر يستدعي تقييماً مناسباً.','Syncope, severe dyspnea, overt bleeding or rapid unexplained weight loss requires prompt assessment.')],
+          ['https://www.nice.org.uk/guidance']));
+      }
 
       if (!candidates.length && rawSource.trim()) candidates.push(make(
         'pattern_insufficient_data','المعطيات الحالية غير كافية لترجيح مرض محدد','Insufficient information to suggest a specific condition',

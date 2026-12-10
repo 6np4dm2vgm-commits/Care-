@@ -291,6 +291,12 @@
           </div>
         </div>
 
+        <!-- Patient Search: name / national ID / internal ID -->
+        <div class="bg-white rounded-2xl p-3 border border-slate-200 shadow-xs space-y-1.5">
+          <label for="patient-search" class="block text-xs font-extrabold text-slate-700">بحث عن مريض | Search patient</label>
+          <input id="patient-search" type="search" oninput="renderPatientList()" placeholder="الاسم أو الرقم الوطني أو رقم الملف..." class="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-teal-500 focus:outline-none text-sm" />
+          <p class="text-[10px] text-slate-500">ابحث بالاسم أو الرقم الوطني أو رقم الملف الداخلي.</p>
+        </div>
         <!-- Patient Cards List -->
         <div id="patient-list" class="space-y-3"></div>
       </section>
@@ -361,6 +367,15 @@
               <strong>تنبيه سريري | Clinical decision support:</strong>
               النتائج احتمالات تعليمية/مساندة وليست تشخيصاً مؤكداً أو أوامر علاجية. راجع التاريخ المرضي والفحص والنتائج والمراجع والبروتوكول المحلي، ولا تؤخر التدخل الإسعافي عند وجود علامات خطر.
             </div>
+            <div class="rounded-xl bg-white/10 border border-white/15 p-3 space-y-2.5">
+              <div class="font-extrabold text-sm">تحليل بالذكاء الاصطناعي للبيانات والصور | AI-assisted review</div>
+              <p class="text-[11px] text-slate-200">يمكن تشغيل التحليل حتى دون أعراض، أو عند وجود عرض واحد فقط. أرفق تقرير مختبر أو صورة أشعة (X-ray) أو صورة تقرير. يتطلب التحليل الفعلي ربط خادم AI آمن؛ لا تضع مفتاح API داخل ملف HTML.</p>
+              <textarea id="ai-extra-context" rows="2" placeholder="ملاحظات إضافية أو سؤال الطبيب (اختياري)..." class="w-full px-3 py-2 rounded-lg text-slate-900 text-xs"></textarea>
+              <input id="ai-clinical-files" type="file" accept="image/*,.pdf" multiple class="block w-full text-xs text-white file:mr-2 file:rounded-lg file:border-0 file:bg-teal-500 file:px-3 file:py-2 file:font-bold file:text-slate-950" />
+              <button type="button" onclick="runMultimodalAIReview()" class="w-full px-3 py-2.5 rounded-xl bg-white text-slate-900 font-extrabold text-xs">تحليل الأعراض / التحاليل / صورة الأشعة بالـ AI</button>
+              <div id="ai-multimodal-status" class="hidden rounded-lg bg-slate-950/70 p-3 text-xs leading-relaxed whitespace-pre-wrap"></div>
+            </div>
+
             <div id="ai-loading-box" class="hidden py-3 text-center text-xs text-teal-200 animate-pulse-subtle border-t border-white/10">
               <span data-i18n="aiLoading">جاري تحليل الأعراض والعلامات السريرية واستخراج التشخيصات التفريقية...</span>
             </div>
@@ -712,6 +727,10 @@
           </div>
         </div>
 
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">الرقم الوطني | National ID</label>
+          <input id="reg-national-id" type="text" inputmode="numeric" autocomplete="off" placeholder="أدخل الرقم الوطني" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+        </div>
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label class="block font-bold text-slate-700 mb-1" data-i18n="fieldGender">الجنس</label>
@@ -727,8 +746,8 @@
         </div>
 
         <div>
-          <label class="block font-bold text-slate-700 mb-1" data-i18n="fieldSymptoms">الأعراض والعلامات السريرية (Signs & Symptoms) *</label>
-          <textarea id="reg-symptoms" required rows="2" placeholder="مثال: حمى 39، آلام عضلية، سعال جاف، صداع..." class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-teal-500 focus:outline-none"></textarea>
+          <label class="block font-bold text-slate-700 mb-1" data-i18n="fieldSymptoms">الأعراض والعلامات السريرية (اختياري)</label>
+          <textarea id="reg-symptoms" rows="2" placeholder="يمكن تركه فارغاً إذا كان المريض بلا أعراض أو لديه عرض واحد فقط..." class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-teal-500 focus:outline-none"></textarea>
         </div>
 
         <div class="grid grid-cols-2 gap-2.5">
@@ -1412,7 +1431,12 @@
       document.getElementById('stat-step3').textContent = state.patients.filter(p => p.status === 'doctor_review').length;
       document.getElementById('stat-step4').textContent = state.patients.filter(p => p.status === 'care_active').length;
 
-      const filtered = state.patients.filter(p => state.filter === 'all' ? true : p.status === state.filter);
+      const query = (document.getElementById('patient-search')?.value || '').trim().toLowerCase();
+      const filtered = state.patients.filter(p => {
+        const statusMatch = state.filter === 'all' ? true : p.status === state.filter;
+        const searchable = [p.id, getLocalizedText(p.name), p.nationalId || ''].join(' ').toLowerCase();
+        return statusMatch && (!query || searchable.includes(query));
+      });
 
       listEl.innerHTML = filtered.map(p => {
         const selectedDx = p.differentials?.find(d => d.id === p.selectedDiseaseId);
@@ -1431,7 +1455,7 @@
                   <h3 class="text-sm sm:text-base font-extrabold text-slate-900">${getLocalizedText(p.name)}</h3>
                 </div>
                 <p class="text-xs text-slate-500 mt-0.5">
-                  ${p.age} ${I18N[state.lang].yearsOld} • ${p.gender === 'male' ? (isAr ? 'ذكر' : 'Male') : (isAr ? 'أنثى' : 'Female')}
+                  ${p.age} ${I18N[state.lang].yearsOld} • ${p.gender === 'male' ? (isAr ? 'ذكر' : 'Male') : (isAr ? 'أنثى' : 'Female')} ${p.nationalId ? ' • ID: ' + p.nationalId : ''}
                 </p>
               </div>
               ${getStatusBadgeHTML(p.status)}
@@ -1484,6 +1508,7 @@
         id: newId,
         name: { ar: nameVal, en: nameVal },
         age: parseInt(document.getElementById('reg-age').value, 10),
+        nationalId: document.getElementById('reg-national-id').value.trim(),
         gender: document.getElementById('reg-gender').value,
         status: 'doctor_intake',
         symptoms: {
@@ -1574,7 +1599,7 @@
               <h2 class="text-base sm:text-lg font-extrabold text-slate-900">${getLocalizedText(p.name)}</h2>
             </div>
             <p class="text-xs text-slate-500 mt-0.5">
-              ${p.age} ${I18N[state.lang].yearsOld} • ${p.gender === 'male' ? (isAr ? 'ذكر' : 'Male') : (isAr ? 'أنثى' : 'Female')}
+              ${p.age} ${I18N[state.lang].yearsOld} • ${p.gender === 'male' ? (isAr ? 'ذكر' : 'Male') : (isAr ? 'أنثى' : 'Female')} ${p.nationalId ? ' • ID: ' + p.nationalId : ''}
             </p>
           </div>
           <span class="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
@@ -2117,6 +2142,42 @@
       ));
 
       return candidates.slice(0, 3);
+    }
+
+    // Configure this URL to a secure server endpoint. Keep provider API keys on the server only.
+    const MEDASSIST_AI_ENDPOINT = '';
+
+    async function runMultimodalAIReview() {
+      if (state.role !== 'doctor') return;
+      const p = state.patients.find(item => item.id === state.selectedPatientId);
+      if (!p) return;
+      const files = Array.from(document.getElementById('ai-clinical-files')?.files || []);
+      const extra = document.getElementById('ai-extra-context')?.value.trim() || '';
+      const status = document.getElementById('ai-multimodal-status');
+      status.classList.remove('hidden');
+      if (!MEDASSIST_AI_ENDPOINT) {
+        status.textContent = 'واجهة تحليل الصور والملفات جاهزة، لكن لم يتم ربط خادم AI بعد. لذلك لن أدّعي أن الأشعة أو التحاليل تم تحليلها. أضف endpoint آمن على الخادم ثم أعد المحاولة. يمكنك حالياً تشغيل مطابقة الأنماط المحدودة للأعراض من زر تحليل الأعراض.';
+        showToast('يلزم ربط خادم AI آمن لتفعيل تحليل الصور والملفات فعلياً', 'warn');
+        return;
+      }
+      const form = new FormData();
+      form.append('patient', JSON.stringify({ id:p.id, age:p.age, gender:p.gender, symptoms:getLocalizedText(p.symptoms), history:getLocalizedText(p.history), medications:getLocalizedText(p.meds), allergies:getLocalizedText(p.allergies), vitals:p.vitals }));
+      form.append('additional_context', extra);
+      files.forEach(file => form.append('files', file, file.name));
+      status.textContent = 'جارٍ إرسال الحالة والملفات إلى خادم التحليل الآمن...';
+      try {
+        const response = await fetch(MEDASSIST_AI_ENDPOINT, { method:'POST', body:form, credentials:'include' });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const result = await response.json();
+        const text = typeof result.analysis === 'string' ? result.analysis : JSON.stringify(result, null, 2);
+        status.textContent = text + '\n\nتنبيه: راجع الصور الأصلية والتقرير والمراجع؛ لا تعتمد على التحليل وحده.';
+        p.aiMultimodalReview = { reviewedAt:new Date().toISOString(), summary:text };
+        saveState();
+        addAudit(`تم استلام مراجعة AI متعددة الوسائط للمريض ${p.id}`, `Received multimodal AI review for ${p.id}`);
+      } catch (err) {
+        status.textContent = 'تعذر الاتصال بخادم AI. تحقق من إعداد الخادم والاتصال ثم أعد المحاولة.';
+        showToast('فشل الاتصال بخادم التحليل', 'error');
+      }
     }
 
     async function runAISymptomAnalysis() {

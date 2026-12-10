@@ -352,7 +352,7 @@
                   <span data-i18n="aiEngineLabel">محرك التحليل الذكي السريري (AI Clinical Intelligence)</span>
                 </div>
                 <h3 class="text-base font-bold" data-i18n="aiBoxTitle">1. تحليل الأعراض والعلامات الحيوية</h3>
-                <p class="text-xs text-slate-300 mt-0.5" data-i18n="aiBoxDesc">يعرض احتمالات تفريقية محدودة بناءً على أنماط الأعراض المدخلة؛ لا يحسب احتمالات ولا يؤكد التشخيص.</p>
+                <p class="text-xs text-slate-300 mt-0.5" data-i18n="aiBoxDesc">يعرض احتمالات تفريقية أولية حسب الأعراض والنص المدخل؛ لا يحسب احتمالات ولا يؤكد التشخيص، وليس اتصالاً بنموذج AI سحابي.</p>
               </div>
               <button id="btn-run-ai" onclick="runAISymptomAnalysis()" class="px-3.5 py-2.5 rounded-xl bg-teal-500 hover:bg-teal-400 active:scale-95 text-slate-950 font-extrabold text-xs shrink-0 transition shadow-sm flex items-center gap-1.5">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -828,7 +828,7 @@
         nurseReturnedSub: "راجع نتائج الفحص البدني للتمريض أدناه وقارنها مع التحاليل لإصدار التقرير النهائي.",
         aiEngineLabel: "محرك التحليل الذكي السريري (AI Clinical Intelligence)",
         aiBoxTitle: "1. تحليل الأعراض والعلامات الحيوية",
-        aiBoxDesc: "يعرض احتمالات تفريقية محدودة بناءً على أنماط الأعراض المدخلة؛ لا يحسب احتمالات ولا يؤكد التشخيص.",
+        aiBoxDesc: "يعرض احتمالات تفريقية أولية حسب الأعراض والنص المدخل؛ لا يحسب احتمالات ولا يؤكد التشخيص، وليس اتصالاً بنموذج AI سحابي.",
         runAiBtn: "تحليل الأعراض",
         aiLoading: "جاري تحليل الأعراض والعلامات السريرية واستخراج التشخيصات التفريقية...",
         selectDiseasePrompt: "2. اختر المرض المشتبه به لعرض التحاليل والفحوصات السريرية الخاصة به:",
@@ -1802,8 +1802,16 @@
     // Conservative, transparent symptom-pattern support. This is NOT a validated
     // diagnostic model and intentionally does not calculate or display probabilities.
     function buildClinicalPatternSuggestions(patient) {
-      const raw = [getLocalizedText(patient.symptoms), getLocalizedText(patient.history)].join(' ').toLowerCase();
-      const has = (...terms) => terms.some(t => raw.includes(t));
+      // Normalize Arabic/English free text so common spelling variants still match.
+      const rawSource = [getLocalizedText(patient.symptoms), getLocalizedText(patient.history)].join(' ');
+      const raw = rawSource.toLowerCase()
+        .normalize('NFD').replace(/[\u064B-\u065F\u0670]/g, '')
+        .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+        .replace(/[ًٌٍَُِّْـ]/g, ' ').replace(/[،؛,.!?()\[\]{}:]/g, ' ')
+        .replace(/\s+/g, ' ').trim();
+      const has = (...terms) => terms.some(t => raw.includes(String(t).toLowerCase()
+        .normalize('NFD').replace(/[\u064B-\u065F\u0670]/g, '')
+        .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')));
       const v = patient.vitals || {};
       const fever = Number(v.temp) >= 38;
       const cough = has('cough', 'سعال', 'كحة');
@@ -1943,16 +1951,16 @@
 
       // Expanded common/high-risk conditions. These are conservative keyword-triggered
       // prompts for clinician review, not a validated diagnostic algorithm.
-      const chestPain = has('chest pain','chest pressure','chest tightness','ألم الصدر','ضغط الصدر','ثقل الصدر');
-      const palpitations = has('palpitation','palpitations','خفقان');
-      const edema = has('leg swelling','ankle swelling','peripheral edema','تورم الساق','تورم القدم','وذمة');
+      const chestPain = has('chest pain','chest pressure','chest tightness','ألم الصدر','الم الصدر','ألم صدر','وجع صدر','ضغط الصدر','ضغط على الصدر','ثقل الصدر');
+      const palpitations = has('palpitation','palpitations','خفقان','تسارع القلب','racing heart');
+      const edema = has('leg swelling','ankle swelling','peripheral edema','edema','swelling','تورم الساق','تورم القدم','تورم','وذمة','انتفاخ');
       const orthopnea = has('orthopnea','orthopnoea','ضيق عند الاستلقاء','ضيق النفس عند النوم');
-      const headache = has('headache','صداع','migraine','شقيقة');
+      const headache = has('headache','صداع','وجع راس','الم راس','migraine','شقيقة');
       const neuroDeficit = has('facial droop','slurred speech','weakness one side','one-sided weakness','خدر جهة واحدة','ضعف جهة واحدة','تلعثم','انحراف الفم','اضطراب الكلام');
       const legUnilateral = has('unilateral leg swelling','one leg swollen','تورم ساق واحدة','تورم ساق');
       const polyuria = has('polyuria','frequent urination','كثرة التبول');
       const polydipsia = has('polydipsia','excessive thirst','عطش شديد','كثرة العطش');
-      const fatigue = has('fatigue','tiredness','weakness','إرهاق','تعب','ضعف عام');
+      const fatigue = has('fatigue','tiredness','weakness','خمول','إرهاق','تعب','ارهاق','ضعف عام');
       const pallor = has('pallor','pale','شحوب');
       const sputum = has('sputum','بلغم');
 
@@ -2141,6 +2149,102 @@
         ['https://www.nice.org.uk/guidance/cg97','https://uroweb.org/guidelines/management-of-non-neurogenic-male-luts']
       ));
 
+      // Broader symptom-only prompts. These intentionally stay nonspecific and do not
+      // pretend that one isolated symptom identifies a disease.
+      const feverOnly = fever || has('fever','حمى','حرارة','سخونة');
+      const dizziness = has('dizziness','vertigo','lightheaded','دوخة','دوار');
+      const rash = has('rash','skin eruption','طفح','حكة','حكه');
+      const jointPain = has('joint pain','arthralgia','الم مفاصل','ألم المفاصل','وجع مفاصل');
+      const backPain = has('back pain','low back pain','ألم الظهر','وجع الظهر','الم اسفل الظهر');
+
+      if (chestPain && !candidates.some(x => x.id === 'pattern_acs')) candidates.push(make(
+        'pattern_chest_pain_broad','ألم الصدر: أسباب قلبية ورئوية وهضمية وعضلية يجب تقييمها','Chest pain — cardiac, respiratory, gastrointestinal and musculoskeletal causes',
+        'ألم الصدر عرض غير نوعي. يجب أولاً تقييم الاستقرار واستبعاد الأسباب المهددة للحياة؛ لا يمكن تحديد السبب من العرض وحده.',
+        'Chest pain is nonspecific. First assess stability and exclude time-critical causes; the symptom alone cannot identify the cause.',
+        [{id:'cp_ecg','nameAr':'تخطيط قلب ECG بشكل عاجل حسب السياق','nameEn':'ECG promptly according to presentation','normalRange':'A normal initial ECG does not exclude ACS'},{id:'cp_troponin','nameAr':'Troponin متسلسل وفق مسار ألم الصدر','nameEn':'Serial troponin per chest-pain pathway','normalRange':'Use assay-specific validated pathway'},{id:'cp_cxr','nameAr':'صورة صدر إذا اشتبه بسبب رئوي/وعائي أو تشخيص بديل','nameEn':'Chest X-ray if pulmonary/vascular cause or alternative is suspected','normalRange':'Clinician-directed'}],
+        [simpleExam('cp_exam','القلب والتنفس والدورة الدموية','Cardiovascular, respiratory and circulation','تقييم ألم الصدر والاستقرار','Chest pain and stability assessment','قيّم ABC والعلامات الحيوية والأكسجة وطبيعة الألم وانتشاره والأعراض المصاحبة؛ لا تؤخر التقييم الإسعافي.','Assess ABCs, vital signs, oxygenation, pain features/radiation and associated symptoms; do not delay emergency assessment.','لا توجد نتيجة فحص واحدة تستبعد الأسباب الخطيرة.','No single normal examination finding excludes serious causes.','ألم مستمر أو ضيق نفس أو إغماء أو تعرق بارد أو هبوط ضغط يستدعي الطوارئ.','Persistent pain, dyspnea, syncope, diaphoresis or hypotension requires emergency care.')],
+        ['https://www.nice.org.uk/guidance/ng185','https://www.heart.org/en/health-topics/heart-attack']));
+
+      if (headache && !candidates.some(x => x.id === 'pattern_headache_broad')) candidates.push(make(
+        'pattern_headache_broad','الصداع: صداع أولي أو سبب ثانوي يحتاج استبعاد علامات الخطر','Headache — primary headache or secondary cause',
+        'الصداع المنفرد لا يحدد النوع. يجب توصيف البداية والشدة والسياق وفحص العلامات العصبية وعلامات الخطر قبل ترجيح الشقيقة أو غيرها.',
+        'Headache alone does not identify its type. Characterize onset, severity and context and assess neurological findings and red flags.',
+        [{id:'ha_tests','nameAr':'لا توجد تحاليل روتينية لكل صداع؛ فحوصات وتصوير حسب علامات الخطر والفحص','nameEn':'No routine tests for every headache; labs/imaging guided by red flags and examination','normalRange':'Clinician-directed; do not delay urgent imaging when indicated'}],
+        [simpleExam('ha_exam','الجهاز العصبي والعينان والعلامات الحيوية','Neurological system, eyes and vital signs','فحص الصداع وعلامات الخطر','Headache and red-flag assessment','قيّم مستوى الوعي والعلامات الحيوية وبداية الصداع وفحصاً عصبياً مناسباً والعينين/قاع العين عند الاستطباب.','Assess consciousness, vital signs, onset, focused neurological examination and eyes/fundi when indicated.','فحص عصبي طبيعي لا يستبعد كل الأسباب الثانوية.','A normal neurological exam does not exclude every secondary cause.','صداع صاعق مفاجئ أو عجز عصبي أو حمى مع تيبس رقبة أو اضطراب وعي أو بعد إصابة يستدعي تقييماً عاجلاً.','Thunderclap onset, neurological deficit, fever with neck stiffness, altered consciousness or trauma requires urgent assessment.')],
+        ['https://www.nice.org.uk/guidance/cg150','https://www.nhs.uk/conditions/headaches/']));
+
+      if (feverOnly && !candidates.length) candidates.push(make(
+        'pattern_fever_broad','حمى دون مصدر واضح: عدوى فيروسية أو بكتيرية وأسباب أخرى','Fever without clear source — infectious and noninfectious causes',
+        'الحمى وحدها لا تحدد مصدر العدوى. يعتمد التقييم على العمر والمدة والحالة العامة والمناعة والأعراض المصاحبة والفحص.',
+        'Fever alone does not identify the source. Assessment depends on age, duration, general appearance, immune status, associated symptoms and examination.',
+        [{id:'fever_tests','nameAr':'CBC وCRP وتحليل/زرع بول أو مزارع أخرى فقط حسب القصة والفحص والشدة','nameEn':'CBC/CRP, urinalysis/culture or other cultures only as guided by history, exam and severity','normalRange':'No universal fever panel; clinician-directed'}],
+        [simpleExam('fever_exam','التقييم العام ومصدر العدوى','General assessment and infection source','فحص الحمى','Fever assessment','قيّم العلامات الحيوية والوعي والترطيب والجلد والتنفس والبطن والبول وأي مصدر محتمل حسب الأعراض.','Assess vital signs, mental status, hydration, skin, breathing, abdomen, urine and likely source guided by symptoms.','لا يستبعد الفحص الأولي الطبيعي عدوى مبكرة.','A normal initial examination does not exclude early infection.','تدهور سريع أو اضطراب وعي أو صعوبة تنفس أو هبوط ضغط أو طفح نزفي يستدعي تقييماً إسعافياً.','Rapid deterioration, altered consciousness, respiratory distress, hypotension or non-blanching rash requires emergency assessment.')],
+        ['https://www.nice.org.uk/guidance/ng143','https://www.who.int/health-topics/sepsis']));
+
+      if (fatigue && !candidates.length) candidates.push(make(
+        'pattern_fatigue_broad','التعب/الضعف العام: أسباب دموية واستقلابية ودرقية ونومية ونفسية وغيرها','Fatigue / generalized weakness — broad differential',
+        'التعب عرض واسع وغير نوعي. ينبغي تحديد مدته والأدوية والنوم والمزاج والنزف والتغذية والأعراض المصاحبة قبل اختيار الفحوصات.',
+        'Fatigue is broad and nonspecific. Clarify duration, medications, sleep, mood, bleeding, nutrition and associated symptoms before selecting tests.',
+        [{id:'fatigue_tests','nameAr':'CBC، TSH، glucose، وظائف كلى/كبد أو Ferritin حسب القصة والفحص لا كحزمة تلقائية','nameEn':'CBC, TSH, glucose, renal/liver tests or ferritin as indicated—not an automatic panel','normalRange':'Select tests based on clinical assessment'}],
+        [simpleExam('fatigue_exam','التقييم العام والقلب والغدة الدرقية والعصبي','General, cardiovascular, thyroid and neurological','تقييم التعب والضعف','Fatigue and weakness assessment','قيّم العلامات الحيوية والوزن والشحوب والترطيب والقوة العصبية وعلامات الغدة الدرقية حسب السياق.','Assess vital signs, weight, pallor, hydration, neurological strength and thyroid features as relevant.','الفحص الطبيعي لا يستبعد الأسباب المخبرية أو النفسية.','A normal examination does not exclude laboratory or psychological causes.','ضعف مفاجئ بجهة واحدة أو ألم صدر أو ضيق نفس أو نزف أو إغماء يستدعي تقييماً عاجلاً.','Sudden one-sided weakness, chest pain, dyspnea, bleeding or syncope requires urgent assessment.')],
+        ['https://www.nice.org.uk/','https://medlineplus.gov/fatigue.html']));
+
+      if (dizziness && !candidates.length) candidates.push(make(
+        'pattern_dizziness_broad','دوخة/دوار: أسباب دهليزية أو قلبية أو عصبية أو استقلابية','Dizziness / vertigo — vestibular, cardiovascular, neurological or metabolic causes',
+        'الدوخة وصف غير محدد؛ يجب التمييز بين دوار الدوران وقرب الإغماء وعدم الاتزان، وربطها بالضغط والأدوية والفحص العصبي.',
+        'Dizziness is nonspecific; distinguish spinning vertigo, presyncope and imbalance and assess blood pressure, medications and neurological findings.',
+        [{id:'diz_tests','nameAr':'سكر فوري وECG وقياس ضغط وضعي أو تحاليل أخرى حسب القصة والفحص','nameEn':'Point-of-care glucose, ECG, orthostatic BP or other tests as indicated','normalRange':'No universal dizziness panel'}],
+        [simpleExam('diz_exam','العصبي والقلب والأذن والتوازن','Neurological, cardiovascular, ear and balance','فحص الدوخة','Dizziness assessment','قيّم العلامات الحيوية والسكر عند الحاجة والنبض والضغط الوضعي والمشي وحركات العين والفحص العصبي.','Assess observations, glucose if indicated, pulse, orthostatic BP, gait, eye movements and neurological status.','الفحص الطبيعي لا يستبعد كل الأسباب المركزية.','A normal examination does not exclude all central causes.','ضعف أو خدر جديد أو اضطراب كلام/رؤية أو صداع شديد أو ألم صدر أو إغماء يستدعي الطوارئ.','New weakness/numbness, speech/vision disturbance, severe headache, chest pain or syncope requires emergency care.')],
+        ['https://www.nice.org.uk/guidance/ng127','https://www.nhs.uk/conditions/vertigo/']));
+
+      if (palpitations && !candidates.length) candidates.push(make(
+        'pattern_palpitations_broad','خفقان القلب: اضطراب نظم أو أسباب غير قلبية','Palpitations — arrhythmia or non-cardiac causes',
+        'الخفقان قد ينتج عن اضطراب نظم أو منبهات أو أدوية أو فقر دم أو اضطراب درقي؛ يلزم ربطه بالنبض والأعراض المصاحبة.',
+        'Palpitations may reflect arrhythmia, stimulants, medications, anemia or thyroid disease; correlate with pulse and associated symptoms.',
+        [{id:'palp_tests','nameAr':'ECG؛ CBC وTSH والشوارد حسب السياق؛ Holter إذا كانت النوبات متقطعة','nameEn':'ECG; CBC, TSH and electrolytes as indicated; ambulatory monitor for intermittent episodes','normalRange':'A normal resting ECG may miss intermittent arrhythmia'}],
+        [simpleExam('palp_exam','القلب والدورة الدموية','Cardiovascular system','تقييم الخفقان','Palpitations assessment','قيّم النبض وانتظامه والضغط والأكسجة وأعراض الجهد والأدوية والمنبهات.','Assess pulse rate/rhythm, BP, oxygenation, exertional symptoms, medications and stimulants.','غياب الخفقان وقت الفحص لا ينفي اضطراباً متقطعاً.','Absence of palpitations during examination does not exclude intermittent arrhythmia.','إغماء أو ألم صدر أو ضيق نفس شديد أو هبوط ضغط يستدعي تقييماً إسعافياً.','Syncope, chest pain, severe dyspnea or hypotension requires emergency assessment.')],
+        ['https://www.nice.org.uk/guidance/cg109','https://www.nhs.uk/conditions/heart-palpitations/']));
+
+      if (rash && !candidates.length) candidates.push(make(
+        'pattern_rash_broad','طفح جلدي: أسباب تحسسية أو معدية أو دوائية أو التهابية','Rash — allergic, infectious, drug-related or inflammatory causes',
+        'الطفح يحتاج وصف الشكل والتوزيع والمدة والأدوية والحمى والأعراض الجهازية؛ لا يمكن تحديد سببه من كلمة طفح فقط.',
+        'Rash requires characterization of morphology, distribution, duration, medications, fever and systemic symptoms; the word rash alone is insufficient.',
+        [{id:'rash_tests','nameAr':'لا توجد تحاليل موحدة؛ CBC أو اختبارات أخرى فقط عند وجود مؤشرات سريرية','nameEn':'No universal tests; CBC or other tests only when clinically indicated','normalRange':'Clinician-directed'}],
+        [simpleExam('rash_exam','الجلد والأغشية المخاطية والعلامات الحيوية','Skin, mucosa and vital signs','فحص الطفح','Rash examination','وثّق التوزيع واللون والضغط عليه/اختفائه والحكة والألم وإصابة الأغشية المخاطية والأدوية الجديدة.','Document distribution, color, blanching, itch/pain, mucosal involvement and new medications.','طفح محدود دون أعراض جهازية قد يكون أقل إلحاحاً لكن يحتاج سياقاً.','A localized rash without systemic symptoms may be less urgent but needs context.','طفح لا يختفي بالضغط مع حمى أو تقرح أغشية مخاطية أو تورم وجه/لسان أو صعوبة تنفس يستدعي الطوارئ.','Non-blanching rash with fever, mucosal blistering, facial/tongue swelling or breathing difficulty requires emergency care.')],
+        ['https://www.nhs.uk/conditions/skin-rashes/']));
+
+      if (jointPain && !candidates.length) candidates.push(make(
+        'pattern_joint_pain_broad','ألم المفاصل: التهابي أو تنكسي أو بلوري أو إنتاني أو إصابي','Joint pain — inflammatory, degenerative, crystal, septic or traumatic causes',
+        'ألم المفصل وحده لا يحدد السبب؛ يهم وجود تورم وسخونة واحمرار ومدة التيبس والحمى والإصابة.',
+        'Joint pain alone does not identify the cause; swelling, warmth, redness, stiffness duration, fever and trauma matter.',
+        [{id:'joint_tests','nameAr':'CBC وCRP/ESR أو تصوير/سحب سائل مفصلي حسب المفصل والاشتباه','nameEn':'CBC, CRP/ESR, imaging or joint aspiration depending on joint and suspicion','normalRange':'A hot swollen joint may require urgent aspiration'}],
+        [simpleExam('joint_exam','المفصل والجهاز العضلي الهيكلي','Joint and musculoskeletal system','فحص المفصل','Joint examination','افحص التورم والحرارة والاحمرار ومدى الحركة والقدرة على تحميل الوزن والمفاصل الأخرى.','Assess swelling, warmth, redness, range of motion, weight-bearing and other joints.','غياب الحمى لا يستبعد التهاب مفصل إنتاني.','Absence of fever does not exclude septic arthritis.','مفصل حار متورم مؤلم بشدة أو عدم القدرة على تحميل الوزن أو حمى يستدعي تقييماً عاجلاً.','A hot, very painful swollen joint, inability to bear weight or fever requires urgent assessment.')],
+        ['https://www.nice.org.uk/guidance/ng100','https://www.nhs.uk/conditions/joint-pain/']));
+
+      if (backPain && !candidates.length) candidates.push(make(
+        'pattern_back_pain_broad','ألم الظهر: عضلي هيكلي غالباً لكن يجب استبعاد علامات الخطر','Back pain — often musculoskeletal, screen for red flags',
+        'ألم الظهر شائع وغير نوعي؛ يجب السؤال عن الرضوض والسرطان والعدوى وأعراض ضغط الأعصاب واضطراب المثانة/الأمعاء.',
+        'Back pain is common and nonspecific; screen for trauma, cancer, infection, neurological compression and bladder/bowel symptoms.',
+        [{id:'back_tests','nameAr':'لا يُطلب التصوير روتينياً دون علامات خطر؛ MRI/تصوير حسب الفحص والاستطباب','nameEn':'No routine imaging without red flags; MRI/imaging guided by examination and indication','normalRange':'Clinician-directed'}],
+        [simpleExam('back_exam','العمود الفقري والعصبي والطرفان السفليان','Spine, neurological system and lower limbs','فحص ألم الظهر','Back pain examination','قيّم المشي والقوة والإحساس والمنعكسات وأعراض العصب ووظيفة المثانة/الأمعاء عند الاشتباه.','Assess gait, strength, sensation, reflexes, radicular symptoms and bladder/bowel function when relevant.','الفحص الطبيعي لا يلغي ضرورة متابعة الأعراض المتفاقمة.','A normal examination does not remove the need to reassess worsening symptoms.','احتباس/سلس بول جديد أو خدر سرجي أو ضعف متزايد أو حمى/رض شديد يستدعي تقييماً عاجلاً.','New urinary retention/incontinence, saddle numbness, progressive weakness, fever or major trauma requires urgent assessment.')],
+        ['https://www.nice.org.uk/guidance/ng59','https://www.nhs.uk/conditions/back-pain/']));
+
+      if (edema && !candidates.length) candidates.push(make(
+        'pattern_edema_broad','تورم/وذمة: أسباب قلبية أو كلوية أو كبدية أو وريدية أو دوائية','Edema — cardiac, renal, hepatic, venous or medication-related causes',
+        'التورم يحتاج تحديد موضعه وهل هو أحادي أم ثنائي وبدايته والأدوية وضيق النفس والأعراض الكلوية/الكبدية.',
+        'Edema requires determining location, unilateral versus bilateral pattern, onset, medications, dyspnea and renal/hepatic symptoms.',
+        [{id:'edema_tests','nameAr':'وظائف كلى وكبد، بول/ألبومين، BNP أو دوبلر حسب النمط والفحص','nameEn':'Renal/liver tests, urine/protein, BNP or Doppler guided by pattern and examination','normalRange':'No universal edema panel'}],
+        [simpleExam('edema_exam','القلب والرئتان والأطراف','Cardiovascular, respiratory and extremities','فحص الوذمة','Edema examination','حدد التوزيع والجهة ودرجة الانطباع، وافحص النبضات والجلد وأصغِ للقلب والرئتين وراجع الوزن.','Map distribution/laterality and pitting; assess pulses/skin, auscultate heart/lungs and review weight.','تورم أحادي أو ثنائي له أسباب مختلفة ويحتاج تقييماً موجهاً.','Unilateral and bilateral swelling have different causes and need targeted assessment.','تورم ساق مفاجئ أحادي أو ألم صدر/ضيق نفس أو تورم وجه/لسان يستدعي تقييماً عاجلاً.','Sudden unilateral leg swelling, chest pain/dyspnea or face/tongue swelling requires urgent assessment.')],
+        ['https://www.nhs.uk/conditions/swollen-ankles-feet-and-legs/']));
+
+      if (!candidates.length && rawSource.trim()) candidates.push(make(
+        'pattern_insufficient_data','المعطيات الحالية غير كافية لترجيح مرض محدد','Insufficient information to suggest a specific condition',
+        'لم تظهر مطابقة سريرية واضحة. أضف وصف العرض ومتى بدأ وشدته ومكانه والعوامل المصاحبة والعلامات الحيوية والتاريخ المرضي. لا ينبغي اختراع تشخيص من بيانات غير كافية.',
+        'No clear clinical pattern was identified. Add symptom description, onset, severity, location, associated features, vital signs and relevant history. A diagnosis should not be invented from insufficient data.',
+        [{id:'insufficient_review','nameAr':'لا تُطلب تحاليل عشوائياً؛ يحدد الطبيب الفحوصات بعد استكمال القصة والفحص','nameEn':'Avoid indiscriminate testing; clinician selects investigations after history and examination','normalRange':'Not applicable'}],
+        [simpleExam('general_exam','التقييم العام','General assessment','استكمال القصة والفحص السريري','Complete history and clinical examination','وثّق الشكوى الرئيسية وبدايتها ومدتها وشدتها والأعراض المصاحبة والأدوية والحساسية والعلامات الحيوية.','Document chief concern, onset, duration, severity, associated symptoms, medications, allergies and vital signs.','لا ينطبق قبل استكمال التقييم.','Not applicable before assessment is complete.','أي تدهور سريع أو علامة خطر يستدعي التقييم العاجل بغض النظر عن نتائج المطابقة.','Any rapid deterioration or red flag requires urgent assessment regardless of pattern matching.')],
+        ['https://www.nice.org.uk/guidance']));
+
       return candidates.slice(0, 3);
     }
 
@@ -2148,12 +2252,20 @@
     const MEDASSIST_AI_ENDPOINT = '';
 
     async function runMultimodalAIReview() {
-      if (state.role !== 'doctor') return;
+      const status = document.getElementById('ai-multimodal-status');
+      if (state.role !== 'doctor') {
+        if (status) { status.classList.remove('hidden'); status.textContent = 'هذه الوظيفة متاحة بعد تسجيل الدخول بحساب الطبيب.'; }
+        showToast('سجّل الدخول بحساب الطبيب لاستخدام تحليل AI', 'warn');
+        return;
+      }
       const p = state.patients.find(item => item.id === state.selectedPatientId);
-      if (!p) return;
+      if (!p) {
+        if (status) { status.classList.remove('hidden'); status.textContent = 'اختر مريضاً أولاً من قائمة المرضى، ثم أعد المحاولة.'; }
+        showToast('اختر مريضاً أولاً', 'warn');
+        return;
+      }
       const files = Array.from(document.getElementById('ai-clinical-files')?.files || []);
       const extra = document.getElementById('ai-extra-context')?.value.trim() || '';
-      const status = document.getElementById('ai-multimodal-status');
       status.classList.remove('hidden');
       if (!MEDASSIST_AI_ENDPOINT) {
         status.textContent = 'واجهة تحليل الصور والملفات جاهزة، لكن لم يتم ربط خادم AI بعد. لذلك لن أدّعي أن الأشعة أو التحاليل تم تحليلها. أضف endpoint آمن على الخادم ثم أعد المحاولة. يمكنك حالياً تشغيل مطابقة الأنماط المحدودة للأعراض من زر تحليل الأعراض.';
@@ -2181,9 +2293,15 @@
     }
 
     async function runAISymptomAnalysis() {
-      if (state.role !== 'doctor') return;
+      if (state.role !== 'doctor') {
+        showToast(state.lang === 'ar' ? 'تحليل الأعراض متاح بعد تسجيل الدخول بحساب الطبيب.' : 'Sign in with a Doctor account to run analysis.', 'warn');
+        return;
+      }
       const p = state.patients.find(item => item.id === state.selectedPatientId);
-      if (!p) return;
+      if (!p) {
+        showToast(state.lang === 'ar' ? 'اختر مريضاً أولاً من قائمة المرضى.' : 'Select a patient first.', 'warn');
+        return;
+      }
       document.getElementById('ai-loading-box').classList.remove('hidden');
       document.getElementById('ai-conditions-container').classList.add('hidden');
       // Never use canned diseases or fabricated percentages as if they were patient-specific AI output.
@@ -2196,7 +2314,7 @@
       renderDoctorWorkspace(p);
       if (!suggestions.length) {
         showToast(state.lang === 'ar'
-          ? 'لم تتوفر مطابقة كافية ضمن الأنماط المحدودة. أدخل وصفاً أدق للأعراض والعلامات الحيوية واطلب التقييم السريري.'
+          ? 'لم تظهر مطابقة مرضية محددة. أُضيفت ملاحظة بأن البيانات غير كافية؛ أكمل القصة والفحص ولا تعتبر ذلك استبعاداً للمرض.'
           : 'No supported pattern match. Add clearer symptoms and vital signs and complete clinical assessment.', 'warn');
       } else {
         showToast(state.lang === 'ar'
@@ -2645,6 +2763,10 @@
       renderAuditLogs();
       showToast(state.lang === 'ar' ? 'تمت إعادة ضبط البيانات' : 'Demo data reset', 'info');
     }
+
+    // Expose click handlers explicitly for mobile Safari and inline button actions.
+    window.runAISymptomAnalysis = runAISymptomAnalysis;
+    window.runMultimodalAIReview = runMultimodalAIReview;
 
     window.addEventListener('error', (event) => { try { showToast(state.lang === 'ar' ? 'حدث خطأ في تشغيل الديمو. افتحه في Safari.' : 'Demo error. Please open in Safari.', 'error'); } catch (e) {} });
 
